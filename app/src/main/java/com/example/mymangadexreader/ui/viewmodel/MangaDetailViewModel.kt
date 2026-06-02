@@ -17,21 +17,24 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
+const val CHAPTERS_PER_PAGE = 50   // kept for potential future use
+
 data class MangaDetailUiState(
     val manga: MangaData? = null,
     val chapters: List<ChapterData> = emptyList(),
     val isLoading: Boolean = false,
     val isChaptersLoading: Boolean = false,
     val error: String? = null,
-    val chaptersError: String? = null,             // lỗi riêng khi tải danh sách chương
+    val chaptersError: String? = null,
     val selectedLanguage: LanguageOption = LanguagePreference.selectedLanguage,
     val availableLanguages: List<LanguageOption> = emptyList(),
-    val mangaStatus: MangaStatus? = null,          // current user reading status
+    val mangaStatus: MangaStatus? = null,
     val isSettingStatus: Boolean = false,
-    val readChapterIds: Set<String> = emptySet(),   // chapters already read
-    val lastReadChapterId: String? = null,           // for "Continue Reading" button
+    val readChapterIds: Set<String> = emptySet(),
+    val lastReadChapterId: String? = null,
     val lastReadChapterTitle: String? = null,
-    val sortDescending: Boolean = true              // true = mới nhất trên đầu
+    val sortDescending: Boolean = true,
+    val selectedVolume: String? = null   // null = "Tất cả", else volume key e.g. "1", "2", ""
 )
 
 class MangaDetailViewModel : ViewModel() {
@@ -116,9 +119,17 @@ class MangaDetailViewModel : ViewModel() {
         _uiState.value = _uiState.value.copy(sortDescending = !_uiState.value.sortDescending)
     }
 
+    fun setVolume(volume: String?) {
+        _uiState.value = _uiState.value.copy(selectedVolume = volume)
+    }
+
+    fun setChapterPage(page: Int) {
+        // kept for compatibility, not used with volume pagination
+    }
+
     fun setLanguage(lang: LanguageOption) {
         val mangaId = currentMangaId ?: return
-        _uiState.value = _uiState.value.copy(selectedLanguage = lang)
+        _uiState.value = _uiState.value.copy(selectedLanguage = lang, selectedVolume = null)
         loadChapters(mangaId, lang.code)
     }
 

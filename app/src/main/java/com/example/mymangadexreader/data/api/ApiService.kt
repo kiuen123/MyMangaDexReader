@@ -80,7 +80,8 @@ interface MangaDexApiService {
         @Query("offset") offset: Int = 0,
         @Query("translatedLanguage[]") languages: List<String> = listOf("vi"),
         @Query("order[chapter]") order: String = "asc",
-        @Query("contentRating[]") contentRating: List<String> = listOf("safe", "suggestive", "erotica")
+        @Query("contentRating[]") contentRating: List<String> = listOf("safe", "suggestive", "erotica"),
+        @Query("includes[]") includes: List<String> = listOf("scanlation_group", "user")
     ): Response<ChapterListResponse>
 
     @GET("at-home/server/{chapterId}")

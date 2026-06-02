@@ -1,6 +1,7 @@
 package com.example.mymangadexreader.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +38,9 @@ import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.LanguageOption
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import com.example.mymangadexreader.ui.viewmodel.CHAPTERS_PER_PAGE
 import com.example.mymangadexreader.ui.viewmodel.MangaDetailViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -202,7 +206,9 @@ fun MangaDetailScreen(
                         lastReadChapterId = uiState.lastReadChapterId,
                         lastReadChapterTitle = uiState.lastReadChapterTitle,
                         sortDescending = uiState.sortDescending,
+                        selectedVolume = uiState.selectedVolume,
                         onToggleSort = { viewModel.toggleSortOrder() },
+                        onVolumeSelect = { viewModel.setVolume(it) },
                         onChapterClick = onChapterClick,
                         onPickLanguage = { showLangPicker = true },
                         onSetLanguage = { lang -> viewModel.setLanguage(lang) }
@@ -225,7 +231,9 @@ private fun MangaDetailContent(
     lastReadChapterId: String?,
     lastReadChapterTitle: String?,
     sortDescending: Boolean,
+    selectedVolume: String?,
     onToggleSort: () -> Unit,
+    onVolumeSelect: (String?) -> Unit,
     onChapterClick: (chapterId: String, chapterTitle: String) -> Unit,
     onPickLanguage: () -> Unit,
     onSetLanguage: (LanguageOption) -> Unit
@@ -244,6 +252,26 @@ private fun MangaDetailContent(
             chapters.sortedByDescending { it.attributes.chapter?.toFloatOrNull() ?: -1f }
         else
             chapters.sortedBy { it.attributes.chapter?.toFloatOrNull() ?: Float.MAX_VALUE }
+    }
+
+    // Volume grouping: key = volume string (empty string = no volume info)
+    // Sorted numerically ascending so Vol.1, Vol.2 ... Vol.N, then unknown
+    val volumeKeys: List<String> = remember(displayChapters) {
+        displayChapters
+            .map { it.attributes.volume?.trim() ?: "" }
+            .distinct()
+            .sortedWith(compareBy(
+                { it.toFloatOrNull() == null },   // known volumes first
+                { it.toFloatOrNull() ?: Float.MAX_VALUE },
+                { it }
+            ))
+    }
+    val hasVolumes = remember(volumeKeys) { volumeKeys.any { it.isNotBlank() } }
+
+    // Chapters shown for the selected volume (null = all)
+    val filteredChapters = remember(displayChapters, selectedVolume, hasVolumes) {
+        if (!hasVolumes || selectedVolume == null) displayChapters
+        else displayChapters.filter { (it.attributes.volume?.trim() ?: "") == selectedVolume }
     }
 
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -443,19 +471,45 @@ private fun MangaDetailContent(
                 }
             }
         } else {
-            items(displayChapters, key = { it.id }) { chapter ->
+            // Volume selector row (only when volumes exist)
+            if (hasVolumes && volumeKeys.size > 1) {
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // "Tất cả" chip
+                        item {
+                            FilterChip(
+                                selected = selectedVolume == null,
+                                onClick = { onVolumeSelect(null) },
+                                label = { Text("Tất cả", style = MaterialTheme.typography.labelMedium) }
+                            )
+                        }
+                        items(volumeKeys) { volKey ->
+                            val label = if (volKey.isBlank()) "?" else "Vol.$volKey"
+                            FilterChip(
+                                selected = selectedVolume == volKey,
+                                onClick = { onVolumeSelect(volKey) },
+                                label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                }
+            }
+
+            items(filteredChapters, key = { it.id }) { chapter ->
                 ChapterItem(
                     chapter = chapter,
                     isRead = chapter.id in readChapterIds,
                     onClick = {
-                        // Save chapter list (ascending order) for in-reader chapter navigation
                         ChapterNavigationManager.setChapterList(
                             list = navChapters.map { c ->
                                 ChapterNavigationManager.ChapterInfo(c.id, c.attributes.getDisplayTitle())
                             },
                             clickedChapterId = chapter.id
                         )
-                        // Save reading history before navigating
                         ReadingHistoryManager.saveEntry(
                             ReadingHistoryEntry(
                                 mangaId = manga.id,
@@ -527,8 +581,10 @@ private fun ContinueReadingCard(
     }
 }
 
+
 @Composable
 private fun ChapterItem(chapter: ChapterData, isRead: Boolean, onClick: () -> Unit) {
+    val uploaderDisplay = chapter.getUploaderDisplay()
     Surface(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
@@ -538,11 +594,12 @@ private fun ChapterItem(chapter: ChapterData, isRead: Boolean, onClick: () -> Un
             MaterialTheme.colorScheme.surface
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                // Title row
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -553,6 +610,7 @@ private fun ChapterItem(chapter: ChapterData, isRead: Boolean, onClick: () -> Un
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                         color = if (isRead)
                             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                         else
@@ -567,16 +625,34 @@ private fun ChapterItem(chapter: ChapterData, isRead: Boolean, onClick: () -> Un
                         )
                     }
                 }
-                chapter.attributes.publishAt?.let {
-                    Text(
-                        text = it.take(10),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                // Uploader / scanlation group + date row
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    if (uploaderDisplay != null) {
+                        Text(
+                            text = "👤 $uploaderDisplay",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                    chapter.attributes.publishAt?.let { date ->
+                        Text(
+                            text = date.take(10),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "${chapter.attributes.pages} trang",
+                text = "${chapter.attributes.pages}tr",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

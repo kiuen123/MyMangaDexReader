@@ -55,8 +55,10 @@ data class Relationship(
 data class RelationshipAttributes(
     // cover_art
     val fileName: String?,
-    // author / artist
-    val name: String?
+    // author / artist / scanlation_group
+    val name: String?,
+    // user
+    val username: String?
 )
 
 // ───── Chapter feed ─────
@@ -70,8 +72,20 @@ data class ChapterListResponse(
 
 data class ChapterData(
     val id: String,
-    val attributes: ChapterAttributes
-)
+    val attributes: ChapterAttributes,
+    val relationships: List<Relationship> = emptyList()
+) {
+    /** Tên nhóm dịch đầu tiên (nếu có) */
+    fun getScanlationGroup(): String? =
+        relationships.firstOrNull { it.type == "scanlation_group" }?.attributes?.name
+
+    /** Username người đăng (nếu không có nhóm dịch) */
+    fun getUploaderName(): String? =
+        relationships.firstOrNull { it.type == "user" }?.attributes?.username
+
+    /** Hiển thị nhóm dịch hoặc người đăng */
+    fun getUploaderDisplay(): String? = getScanlationGroup() ?: getUploaderName()
+}
 
 data class ChapterAttributes(
     val title: String?,
