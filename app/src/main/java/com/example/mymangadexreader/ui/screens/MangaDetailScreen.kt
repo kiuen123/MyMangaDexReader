@@ -1,5 +1,6 @@
 package com.example.mymangadexreader.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,14 +9,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SortByAlpha
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,6 +35,7 @@ import com.example.mymangadexreader.data.ChapterNavigationManager
 import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MangaStatus
+import com.example.mymangadexreader.data.model.MdListData
 import com.example.mymangadexreader.data.ReadingHistoryEntry
 import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.model.buildCoverUrl
@@ -54,6 +58,7 @@ fun MangaDetailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showLangPicker by remember { mutableStateOf(false) }
     var showStatusMenu by remember { mutableStateOf(false) }
+    var showListDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(mangaId) { viewModel.loadManga(mangaId) }
 
@@ -62,6 +67,17 @@ fun MangaDetailScreen(
             currentLanguage = uiState.selectedLanguage,
             onLanguageSelected = { lang -> viewModel.setLanguage(lang) },
             onDismiss = { showLangPicker = false }
+        )
+    }
+
+    if (showListDialog) {
+        MdListSelectionDialog(
+            mangaId = mangaId,
+            userLists = uiState.userLists,
+            isLoading = uiState.isListsLoading,
+            error = uiState.listsError,
+            onToggleList = { viewModel.toggleMangaInList(it) },
+            onDismiss = { showListDialog = false }
         )
     }
 
@@ -153,6 +169,13 @@ fun MangaDetailScreen(
                                 enabled = uiState.mangaStatus != null
                             )
                         }
+                    }
+                    // MDList button
+                    IconButton(onClick = {
+                        showListDialog = true
+                        viewModel.loadUserLists()
+                    }) {
+                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Thêm vào danh sách")
                     }
                     // Language picker button
                     TextButton(
@@ -581,6 +604,67 @@ private fun ContinueReadingCard(
     }
 }
 
+
+@Composable
+private fun MdListSelectionDialog(
+    mangaId: String,
+    userLists: List<MdListData>,
+    isLoading: Boolean,
+    error: String?,
+    onToggleList: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Thêm vào danh sách") },
+        text = {
+            Box(modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
+                when {
+                    isLoading && userLists.isEmpty() -> {
+                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    }
+                    error != null -> {
+                        Text(error, color = MaterialTheme.colorScheme.error)
+                    }
+                    userLists.isEmpty() -> {
+                        Text("Bạn chưa có danh sách nào.")
+                    }
+                    else -> {
+                        LazyColumn {
+                            items(userLists) { list ->
+                                val isInList = list.relationships
+                                    .any { it.type == "manga" && it.id == mangaId }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onToggleList(list.id) }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = isInList,
+                                        onCheckedChange = { onToggleList(list.id) }
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = list.attributes.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Xong") }
+        }
+    )
+}
 
 @Composable
 private fun ChapterItem(chapter: ChapterData, isRead: Boolean, onClick: () -> Unit) {

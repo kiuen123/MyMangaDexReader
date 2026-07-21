@@ -11,6 +11,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,10 +36,35 @@ fun MdListTab(
     viewModel: MdListViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var listToEdit by remember { mutableStateOf<MdListData?>(null) }
 
     // Handle back button when a list is selected
     BackHandler(enabled = uiState.selectedList != null) {
         viewModel.clearSelectedList()
+    }
+
+    if (showCreateDialog) {
+        MdListEditDialog(
+            onDismiss = { showCreateDialog = false },
+            onConfirm = { name, vis ->
+                viewModel.createList(name, vis)
+                showCreateDialog = false
+            }
+        )
+    }
+
+    if (listToEdit != null) {
+        MdListEditDialog(
+            initialName = listToEdit!!.attributes.name,
+            initialVisibility = listToEdit!!.attributes.visibility,
+            isEdit = true,
+            onDismiss = { listToEdit = null },
+            onConfirm = { name, vis ->
+                viewModel.updateList(listToEdit!!.id, name, vis, listToEdit!!.attributes.version)
+                listToEdit = null
+            }
+        )
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -57,14 +86,19 @@ fun MdListTab(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 } else {
                     Text(
                         "MDLists của tôi",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
                     )
+                    IconButton(onClick = { showCreateDialog = true }) {
+                        Icon(Icons.Default.Add, contentDescription = "Tạo danh sách")
+                    }
                 }
             }
         }
@@ -100,7 +134,12 @@ fun MdListTab(
                         else -> {
                             LazyColumn(contentPadding = PaddingValues(12.dp)) {
                                 items(uiState.lists, key = { it.id }) { list ->
-                                    MdListCard(list = list, onClick = { viewModel.selectList(list) })
+                                    MdListCard(
+                                        list = list,
+                                        onClick = { viewModel.selectList(list) },
+                                        onEdit = { listToEdit = list },
+                                        onDelete = { viewModel.deleteList(list.id) }
+                                    )
                                     Spacer(modifier = Modifier.height(8.dp))
                                 }
                             }
@@ -155,13 +194,16 @@ fun MdListTab(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MdListCard(
     list: MdListData,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val isPublic = list.attributes.visibility == "public"
+    var showMenu by remember { mutableStateOf(false) }
+
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -171,46 +213,104 @@ private fun MdListCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(
-                    imageVector = if (isPublic) Icons.Default.Public else Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = if (isPublic) MaterialTheme.colorScheme.primary
-                           else MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(28.dp)
+            Icon(
+                imageVector = if (isPublic) Icons.Default.Public else Icons.Default.Lock,
+                contentDescription = null,
+                tint = if (isPublic) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(28.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = list.attributes.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = list.attributes.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Text(
+                    text = "${list.getMangaCount()} truyện • ${if (isPublic) "Công khai" else "Riêng tư"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Box {
+                IconButton(onClick = { showMenu = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "Menu")
+                }
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Đổi tên") },
+                        onClick = {
+                            showMenu = false
+                            onEdit()
+                        },
+                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) }
                     )
-                    Text(
-                        text = "${list.getMangaCount()} truyện • ${if (isPublic) "Công khai" else "Riêng tư"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    DropdownMenuItem(
+                        text = { Text("Xóa", color = MaterialTheme.colorScheme.error) },
+                        onClick = {
+                            showMenu = false
+                            onDelete()
+                        },
+                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
                     )
                 }
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(20.dp)
-                    .then(Modifier),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
+}
+
+@Composable
+private fun MdListEditDialog(
+    initialName: String = "",
+    initialVisibility: String = "private",
+    isEdit: Boolean = false,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var visibility by remember { mutableStateOf(initialVisibility) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isEdit) "Sửa danh sách" else "Tạo danh sách mới") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Tên danh sách") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = visibility == "public",
+                        onCheckedChange = { visibility = if (it) "public" else "private" }
+                    )
+                    Text("Công khai")
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(name, visibility) },
+                enabled = name.isNotBlank()
+            ) {
+                Text(if (isEdit) "Lưu" else "Tạo")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Hủy") }
+        }
+    )
 }
 

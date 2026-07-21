@@ -8,6 +8,7 @@ import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MangaStatus
+import com.example.mymangadexreader.data.model.MdListData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,7 +35,11 @@ data class MangaDetailUiState(
     val lastReadChapterId: String? = null,
     val lastReadChapterTitle: String? = null,
     val sortDescending: Boolean = true,
-    val selectedVolume: String? = null   // null = "Tất cả", else volume key e.g. "1", "2", ""
+    val selectedVolume: String? = null,  // null = "Tất cả", else volume key e.g. "1", "2", ""
+    // MDList integration
+    val userLists: List<MdListData> = emptyList(),
+    val isListsLoading: Boolean = false,
+    val listsError: String? = null
 )
 
 class MangaDetailViewModel : ViewModel() {
@@ -131,6 +136,48 @@ class MangaDetailViewModel : ViewModel() {
         val mangaId = currentMangaId ?: return
         _uiState.value = _uiState.value.copy(selectedLanguage = lang, selectedVolume = null)
         loadChapters(mangaId, lang.code)
+    }
+
+    fun loadUserLists() {
+        _uiState.value = _uiState.value.copy(isListsLoading = true, listsError = null)
+        viewModelScope.launch {
+            when (val result = MangaRepository.getUserLists()) {
+                is Result.Success -> {
+                    _uiState.value = _uiState.value.copy(
+                        userLists = result.data.data,
+                        isListsLoading = false
+                    )
+                }
+                is Result.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isListsLoading = false,
+                        listsError = result.message
+                    )
+                }
+                else -> {}
+            }
+        }
+    }
+
+    fun toggleMangaInList(listId: String) {
+        val mangaId = currentMangaId ?: return
+        val list = _uiState.value.userLists.find { it.id == listId } ?: return
+        val isInList = list.getMangaIds().contains(mangaId)
+
+        viewModelScope.launch {
+            val result = if (isInList) {
+                MangaRepository.removeMangaFromList(mangaId, listId)
+            } else {
+                MangaRepository.addMangaToList(mangaId, listId)
+            }
+
+            if (result is Result.Success) {
+                // Refresh lists to update the UI (checkboxes)
+                loadUserLists()
+            } else if (result is Result.Error) {
+                _uiState.value = _uiState.value.copy(listsError = result.message)
+            }
+        }
     }
 
     private fun loadChapters(mangaId: String, langCode: String) {

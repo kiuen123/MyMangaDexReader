@@ -51,6 +51,24 @@ data class MdListData(
 data class MdListAttributes(
     val name: String,
     val visibility: String,
-    val version: Int?
+    val version: Int
+)
+
+data class MdListSingleResponse(
+    val result: String,
+    val data: MdListData
+)
+
+// ───── MDList Requests ─────
+data class CreateMdListRequest(
+    val name: String,
+    val visibility: String = "private",
+    val manga: List<String> = emptyList()
+)
+
+data class UpdateMdListRequest(
+    val name: String? = null,
+    val visibility: String? = null,
+    val version: Int
 )
 

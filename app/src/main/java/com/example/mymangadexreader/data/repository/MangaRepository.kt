@@ -6,9 +6,12 @@ import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.model.AtHomeResponse
 import com.example.mymangadexreader.data.model.ChapterListResponse
+import com.example.mymangadexreader.data.model.CreateMdListRequest
 import com.example.mymangadexreader.data.model.MangaListResponse
+import com.example.mymangadexreader.data.model.MdListData
 import com.example.mymangadexreader.data.model.MdListResponse
 import com.example.mymangadexreader.data.model.SetStatusRequest
+import com.example.mymangadexreader.data.model.UpdateMdListRequest
 import com.example.mymangadexreader.data.model.UserResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -216,6 +219,76 @@ object MangaRepository {
         ensureAuthenticated()
         try {
             val response = api.setMangaStatus(mangaId, SetStatusRequest(status))
+            if (response.isSuccessful) {
+                Result.Success(Unit)
+            } else {
+                Result.Error("Error: ${response.code()} ${response.message()}")
+            }
+        } catch (e: Exception) {
+            Result.Error(e.localizedMessage ?: "Network error")
+        }
+    }
+
+    suspend fun createMdList(name: String, visibility: String = "private"): Result<MdListData> = withContext(Dispatchers.IO) {
+        ensureAuthenticated()
+        try {
+            val response = api.createList(CreateMdListRequest(name, visibility))
+            if (response.isSuccessful && response.body() != null) {
+                Result.Success(response.body()!!.data)
+            } else {
+                Result.Error("Error: ${response.code()} ${response.message()}")
+            }
+        } catch (e: Exception) {
+            Result.Error(e.localizedMessage ?: "Network error")
+        }
+    }
+
+    suspend fun updateMdList(listId: String, name: String, visibility: String, version: Int): Result<MdListData> = withContext(Dispatchers.IO) {
+        ensureAuthenticated()
+        try {
+            val response = api.updateList(listId, UpdateMdListRequest(name = name, visibility = visibility, version = version))
+            if (response.isSuccessful && response.body() != null) {
+                Result.Success(response.body()!!.data)
+            } else {
+                Result.Error("Error: ${response.code()} ${response.message()}")
+            }
+        } catch (e: Exception) {
+            Result.Error(e.localizedMessage ?: "Network error")
+        }
+    }
+
+    suspend fun deleteMdList(listId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        ensureAuthenticated()
+        try {
+            val response = api.deleteList(listId)
+            if (response.isSuccessful) {
+                Result.Success(Unit)
+            } else {
+                Result.Error("Error: ${response.code()} ${response.message()}")
+            }
+        } catch (e: Exception) {
+            Result.Error(e.localizedMessage ?: "Network error")
+        }
+    }
+
+    suspend fun addMangaToList(mangaId: String, listId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        ensureAuthenticated()
+        try {
+            val response = api.addMangaToList(mangaId, listId)
+            if (response.isSuccessful) {
+                Result.Success(Unit)
+            } else {
+                Result.Error("Error: ${response.code()} ${response.message()}")
+            }
+        } catch (e: Exception) {
+            Result.Error(e.localizedMessage ?: "Network error")
+        }
+    }
+
+    suspend fun removeMangaFromList(mangaId: String, listId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        ensureAuthenticated()
+        try {
+            val response = api.removeMangaFromList(mangaId, listId)
             if (response.isSuccessful) {
                 Result.Success(Unit)
             } else {

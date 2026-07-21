@@ -49,6 +49,41 @@ class MdListViewModel : ViewModel() {
         }
     }
 
+    fun createList(name: String, visibility: String = "private") {
+        viewModelScope.launch {
+            when (val result = MangaRepository.createMdList(name, visibility)) {
+                is Result.Success -> loadLists()
+                is Result.Error -> _uiState.value = _uiState.value.copy(error = result.message)
+                else -> {}
+            }
+        }
+    }
+
+    fun updateList(listId: String, name: String, visibility: String, version: Int) {
+        viewModelScope.launch {
+            when (val result = MangaRepository.updateMdList(listId, name, visibility, version)) {
+                is Result.Success -> loadLists()
+                is Result.Error -> _uiState.value = _uiState.value.copy(error = result.message)
+                else -> {}
+            }
+        }
+    }
+
+    fun deleteList(listId: String) {
+        viewModelScope.launch {
+            when (val result = MangaRepository.deleteMdList(listId)) {
+                is Result.Success -> {
+                    if (_uiState.value.selectedList?.id == listId) {
+                        clearSelectedList()
+                    }
+                    loadLists()
+                }
+                is Result.Error -> _uiState.value = _uiState.value.copy(error = result.message)
+                else -> {}
+            }
+        }
+    }
+
     fun selectList(list: MdListData) {
         _uiState.value = _uiState.value.copy(
             selectedList = list,

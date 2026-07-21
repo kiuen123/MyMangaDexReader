@@ -2,19 +2,24 @@ package com.example.mymangadexreader.data.api
 
 import com.example.mymangadexreader.data.model.AtHomeResponse
 import com.example.mymangadexreader.data.model.ChapterListResponse
+import com.example.mymangadexreader.data.model.CreateMdListRequest
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MangaListResponse
 import com.example.mymangadexreader.data.model.MangaStatusResponse
+import com.example.mymangadexreader.data.model.MdListSingleResponse
 import com.example.mymangadexreader.data.model.MdListResponse
 import com.example.mymangadexreader.data.model.SetStatusRequest
 import com.example.mymangadexreader.data.model.SimpleResponse
+import com.example.mymangadexreader.data.model.UpdateMdListRequest
 import com.example.mymangadexreader.data.model.UserResponse
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.Field
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -105,6 +110,35 @@ interface MangaDexApiService {
     suspend fun setMangaStatus(
         @Path("id") mangaId: String,
         @Body body: SetStatusRequest
+    ): Response<SimpleResponse>
+
+    // ───── MDList Management ─────
+    @POST("list")
+    suspend fun createList(
+        @Body body: CreateMdListRequest
+    ): Response<com.example.mymangadexreader.data.model.MdListSingleResponse>
+
+    @PUT("list/{id}")
+    suspend fun updateList(
+        @Path("id") listId: String,
+        @Body body: UpdateMdListRequest
+    ): Response<com.example.mymangadexreader.data.model.MdListSingleResponse>
+
+    @DELETE("list/{id}")
+    suspend fun deleteList(
+        @Path("id") listId: String
+    ): Response<SimpleResponse>
+
+    @POST("manga/{mangaId}/list/{listId}")
+    suspend fun addMangaToList(
+        @Path("mangaId") mangaId: String,
+        @Path("listId") listId: String
+    ): Response<SimpleResponse>
+
+    @DELETE("manga/{mangaId}/list/{listId}")
+    suspend fun removeMangaFromList(
+        @Path("mangaId") mangaId: String,
+        @Path("listId") listId: String
     ): Response<SimpleResponse>
 }
 
