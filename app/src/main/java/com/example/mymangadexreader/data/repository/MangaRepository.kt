@@ -1,5 +1,7 @@
 package com.example.mymangadexreader.data.repository
 
+import com.example.mymangadexreader.BuildConfig
+import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.api.MangaDetailResponse
 import com.example.mymangadexreader.data.api.RetrofitInstance
 import com.example.mymangadexreader.data.api.TokenManager
@@ -11,15 +13,25 @@ import com.example.mymangadexreader.data.model.MangaListResponse
 import com.example.mymangadexreader.data.model.MdListData
 import com.example.mymangadexreader.data.model.MdListResponse
 import com.example.mymangadexreader.data.model.SetStatusRequest
+import com.example.mymangadexreader.data.model.Tag
 import com.example.mymangadexreader.data.model.UpdateMdListRequest
 import com.example.mymangadexreader.data.model.UserResponse
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-private const val CLIENT_ID = "personal-client-39c56d18-cf28-419e-a317-7b807a371a0a-26e7bf13"
-private const val CLIENT_SECRET = "Bao92gQPEGkGskfRVMS4lzV87NA8danR"
+private val CLIENT_ID: String get() = BuildConfig.MANGADEX_CLIENT_ID
+private val CLIENT_SECRET: String get() = BuildConfig.MANGADEX_CLIENT_SECRET
+
+data class TrackedMangaItem(
+    val manga: com.example.mymangadexreader.data.model.MangaData,
+    val inLibrary: Boolean,
+    val inMdList: Boolean,
+    val mdListNames: List<String>
+)
 
 sealed class Result<out T> {
     data class Success<T>(val data: T) : Result<T>()
@@ -32,6 +44,14 @@ object MangaRepository {
     private val authApi = RetrofitInstance.authApiService
     private val api = RetrofitInstance.mangaDexApiService
     private val authMutex = Mutex()
+    @Volatile
+    private var cachedTags: List<Tag>? = null
+
+    init {
+        RetrofitInstance.tokenRefresher = { failedToken ->
+            refreshTokenForAuthenticator(failedToken)
+        }
+    }
 
     /** Login with explicit credentials – saves them for re-auth */
     suspend fun authenticate(username: String, password: String, remember: Boolean = false): Result<Unit> = withContext(Dispatchers.IO) {
@@ -61,7 +81,11 @@ object MangaRepository {
         ensureAuthenticated()
         val lang = if (LanguagePreference.code == "all") emptyList() else listOf(LanguagePreference.code)
         try {
-            val response = api.getMangaList(offset = offset, availableTranslatedLanguage = lang)
+            val response = api.getMangaList(
+                offset = offset,
+                contentRating = AppPreferences.contentRatings.toList(),
+                availableTranslatedLanguage = lang
+            )
             if (response.isSuccessful && response.body() != null) {
                 Result.Success(response.body()!!)
             } else {
@@ -76,9 +100,66 @@ object MangaRepository {
         ensureAuthenticated()
         val lang = if (LanguagePreference.code == "all") emptyList() else listOf(LanguagePreference.code)
         try {
-            val response = api.searchManga(title = query, offset = offset, availableTranslatedLanguage = lang)
+            val response = api.searchManga(
+                title = query,
+                offset = offset,
+                contentRating = AppPreferences.contentRatings.toList(),
+                availableTranslatedLanguage = lang
+            )
             if (response.isSuccessful && response.body() != null) {
                 Result.Success(response.body()!!)
+            } else {
+                Result.Error("Error: ${response.code()} ${response.message()}")
+            }
+        } catch (e: Exception) {
+            Result.Error(e.localizedMessage ?: "Network error")
+        }
+    }
+
+    suspend fun discoverManga(
+        query: String? = null,
+        offset: Int = 0,
+        statuses: Set<String> = emptySet(),
+        includedTagIds: Set<String> = emptySet(),
+        excludedTagIds: Set<String> = emptySet(),
+        originalLanguages: Set<String> = emptySet(),
+        demographics: Set<String> = emptySet(),
+        sortKey: String = "followedCount"
+    ): Result<MangaListResponse> = withContext(Dispatchers.IO) {
+        ensureAuthenticated()
+        val lang = if (LanguagePreference.code == "all") emptyList() else listOf(LanguagePreference.code)
+        try {
+            val response = api.discoverManga(
+                title = query?.takeIf { it.isNotBlank() },
+                offset = offset,
+                status = statuses.takeIf { it.isNotEmpty() }?.toList(),
+                includedTags = includedTagIds.takeIf { it.isNotEmpty() }?.toList(),
+                excludedTags = excludedTagIds.takeIf { it.isNotEmpty() }?.toList(),
+                originalLanguage = originalLanguages.takeIf { it.isNotEmpty() }?.toList(),
+                publicationDemographic = demographics.takeIf { it.isNotEmpty() }?.toList(),
+                order = mapOf("order[$sortKey]" to "desc"),
+                contentRating = AppPreferences.contentRatings.toList(),
+                availableTranslatedLanguage = lang
+            )
+            if (response.isSuccessful && response.body() != null) {
+                Result.Success(response.body()!!)
+            } else {
+                Result.Error("Error: ${response.code()} ${response.message()}")
+            }
+        } catch (e: Exception) {
+            Result.Error(e.localizedMessage ?: "Network error")
+        }
+    }
+
+    suspend fun getMangaTags(): Result<List<Tag>> = withContext(Dispatchers.IO) {
+        cachedTags?.let { return@withContext Result.Success(it) }
+        try {
+            val response = api.getMangaTags()
+            if (response.isSuccessful && response.body() != null) {
+                val tags = response.body()!!.data
+                    .sortedBy { it.attributes?.getName() ?: "" }
+                cachedTags = tags
+                Result.Success(tags)
             } else {
                 Result.Error("Error: ${response.code()} ${response.message()}")
             }
@@ -91,6 +172,39 @@ object MangaRepository {
         ensureAuthenticated()
         try {
             val response = api.getMangaDetail(mangaId)
+            if (response.isSuccessful && response.body() != null) {
+                Result.Success(response.body()!!)
+            } else {
+                Result.Error("Error: ${response.code()} ${response.message()}")
+            }
+        } catch (e: Exception) {
+            Result.Error(e.localizedMessage ?: "Network error")
+        }
+    }
+
+    suspend fun getMangaStatistics(mangaId: String): Result<com.example.mymangadexreader.data.model.MangaStatisticsData?> = withContext(Dispatchers.IO) {
+        try {
+            val response = api.getMangaStatistics(mangaId)
+            if (response.isSuccessful && response.body() != null) {
+                Result.Success(response.body()!!.statistics[mangaId])
+            } else {
+                Result.Error("Error: ${response.code()} ${response.message()}")
+            }
+        } catch (e: Exception) {
+            Result.Error(e.localizedMessage ?: "Network error")
+        }
+    }
+
+    suspend fun getFollowedMangaFeed(limit: Int = 30, offset: Int = 0): Result<ChapterListResponse> = withContext(Dispatchers.IO) {
+        ensureAuthenticated()
+        val lang = if (LanguagePreference.code == "all") emptyList() else listOf(LanguagePreference.code)
+        try {
+            val response = api.getFollowedMangaFeed(
+                limit = limit,
+                offset = offset,
+                languages = lang,
+                contentRating = AppPreferences.contentRatings.toList()
+            )
             if (response.isSuccessful && response.body() != null) {
                 Result.Success(response.body()!!)
             } else {
@@ -115,7 +229,8 @@ object MangaRepository {
                     mangaId,
                     limit = pageSize,
                     offset = offset,
-                    languages = lang
+                    languages = lang,
+                    contentRating = AppPreferences.contentRatings.toList()
                 )
                 if (response.isSuccessful && response.body() != null) {
                     val body = response.body()!!
@@ -184,20 +299,93 @@ object MangaRepository {
         }
     }
 
-    suspend fun getMangaByIds(ids: List<String>): Result<MangaListResponse> = withContext(Dispatchers.IO) {
+    suspend fun getMangaByIds(
+        ids: List<String>,
+        orderByLatestUpdate: Boolean = false
+    ): Result<MangaListResponse> = withContext(Dispatchers.IO) {
         ensureAuthenticated()
         if (ids.isEmpty()) return@withContext Result.Success(
             MangaListResponse("ok", emptyList(), 0, 0, 0)
         )
+        val orderMap = if (orderByLatestUpdate) {
+            mapOf("order[latestUploadedChapter]" to "desc")
+        } else {
+            emptyMap()
+        }
         try {
-            val response = api.getMangaByIds(ids = ids.take(100))
-            if (response.isSuccessful && response.body() != null) {
-                Result.Success(response.body()!!)
-            } else {
-                Result.Error("Error: ${response.code()} ${response.message()}")
+            val distinctIds = ids.distinct()
+            val allManga = mutableListOf<com.example.mymangadexreader.data.model.MangaData>()
+            for (chunk in distinctIds.chunked(100)) {
+                val response = api.getMangaByIds(ids = chunk, order = orderMap)
+                if (response.isSuccessful && response.body() != null) {
+                    allManga.addAll(response.body()!!.data)
+                } else {
+                    return@withContext Result.Error("Error: ${response.code()} ${response.message()}")
+                }
             }
+            val sortedManga = if (orderByLatestUpdate && distinctIds.size > 100) {
+                allManga.sortedByDescending { it.attributes.updatedAt ?: "" }
+            } else {
+                allManga
+            }
+            Result.Success(
+                MangaListResponse(
+                    result = "ok",
+                    data = sortedManga,
+                    limit = sortedManga.size,
+                    offset = 0,
+                    total = sortedManga.size
+                )
+            )
         } catch (e: Exception) {
             Result.Error(e.localizedMessage ?: "Network error")
+        }
+    }
+
+    suspend fun getTrackedMangaUpdates(): Result<List<TrackedMangaItem>> = withContext(Dispatchers.IO) {
+        ensureAuthenticated()
+        coroutineScope {
+            val statusesDeferred = async { getMangaStatuses() }
+            val listsDeferred = async { getUserLists() }
+            val statusesResult = statusesDeferred.await()
+            val listsResult = listsDeferred.await()
+
+            if (statusesResult is Result.Error && listsResult is Result.Error) {
+                return@coroutineScope Result.Error(statusesResult.message)
+            }
+
+            val libraryIds = (statusesResult as? Result.Success)?.data?.keys ?: emptySet()
+            val lists = (listsResult as? Result.Success)?.data?.data ?: emptyList()
+
+            val mangaToLists = mutableMapOf<String, MutableList<String>>()
+            lists.forEach { list ->
+                val listName = list.attributes.name
+                list.getMangaIds().forEach { mangaId ->
+                    mangaToLists.getOrPut(mangaId) { mutableListOf() }.add(listName)
+                }
+            }
+
+            val allIds = (libraryIds + mangaToLists.keys).distinct()
+            if (allIds.isEmpty()) {
+                return@coroutineScope Result.Success(emptyList())
+            }
+
+            when (val mangaResult = getMangaByIds(allIds, orderByLatestUpdate = true)) {
+                is Result.Success -> {
+                    val items = mangaResult.data.data.map { manga ->
+                        val listNames = mangaToLists[manga.id]?.distinct() ?: emptyList()
+                        TrackedMangaItem(
+                            manga = manga,
+                            inLibrary = manga.id in libraryIds,
+                            inMdList = listNames.isNotEmpty(),
+                            mdListNames = listNames
+                        )
+                    }
+                    Result.Success(items)
+                }
+                is Result.Error -> Result.Error(mangaResult.message)
+                else -> Result.Error("Không thể tải danh sách truyện")
+            }
         }
     }
 
@@ -296,6 +484,26 @@ object MangaRepository {
             }
         } catch (e: Exception) {
             Result.Error(e.localizedMessage ?: "Network error")
+        }
+    }
+
+    private suspend fun refreshTokenForAuthenticator(failedToken: String?): String? {
+        return authMutex.withLock {
+            val current = TokenManager.accessToken
+            if (current != null && current != failedToken) {
+                return@withLock current
+            }
+            val refreshed = tryRefreshToken()
+            if (!refreshed) {
+                val u = TokenManager.savedUsername
+                val p = TokenManager.savedPassword
+                if (u != null && p != null) {
+                    authenticate(u, p, remember = TokenManager.rememberLogin)
+                } else {
+                    TokenManager.accessToken = null
+                }
+            }
+            TokenManager.accessToken
         }
     }
 

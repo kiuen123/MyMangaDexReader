@@ -36,11 +36,16 @@ object LanguagePreference {
     val selectedLanguage: LanguageOption get() = _selectedLanguage.value
     val code: String get() = _selectedLanguage.value.code
 
+    fun init() {
+        val savedCode = AppPreferences.languageCode
+        _selectedLanguage.value = findByCode(savedCode)
+    }
+
     fun setLanguage(lang: LanguageOption) {
         _selectedLanguage.value = lang
+        AppPreferences.languageCode = lang.code
     }
 
     fun findByCode(code: String): LanguageOption =
         supportedLanguages.firstOrNull { it.code == code } ?: supportedLanguages.first()
 }
-

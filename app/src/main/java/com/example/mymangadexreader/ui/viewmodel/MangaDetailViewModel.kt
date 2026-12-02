@@ -7,6 +7,7 @@ import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.MangaData
+import com.example.mymangadexreader.data.model.MangaStatisticsData
 import com.example.mymangadexreader.data.model.MangaStatus
 import com.example.mymangadexreader.data.model.MdListData
 import com.example.mymangadexreader.data.repository.MangaRepository
@@ -22,6 +23,7 @@ const val CHAPTERS_PER_PAGE = 50   // kept for potential future use
 
 data class MangaDetailUiState(
     val manga: MangaData? = null,
+    val statistics: MangaStatisticsData? = null,
     val chapters: List<ChapterData> = emptyList(),
     val isLoading: Boolean = false,
     val isChaptersLoading: Boolean = false,
@@ -89,6 +91,16 @@ class MangaDetailViewModel : ViewModel() {
             _uiState.value = _uiState.value.copy(manga = manga, isLoading = false)
             loadChapters(mangaId, _uiState.value.selectedLanguage.code)
             loadMangaStatus(mangaId)
+            loadStatistics(mangaId)
+        }
+    }
+
+    private fun loadStatistics(mangaId: String) {
+        viewModelScope.launch {
+            val result = MangaRepository.getMangaStatistics(mangaId)
+            if (result is Result.Success) {
+                _uiState.value = _uiState.value.copy(statistics = result.data)
+            }
         }
     }
 
@@ -176,6 +188,29 @@ class MangaDetailViewModel : ViewModel() {
                 loadUserLists()
             } else if (result is Result.Error) {
                 _uiState.value = _uiState.value.copy(listsError = result.message)
+            }
+        }
+    }
+
+    fun createListAndAddManga(name: String, visibility: String = "private") {
+        val mangaId = currentMangaId ?: return
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        _uiState.value = _uiState.value.copy(isListsLoading = true, listsError = null)
+        viewModelScope.launch {
+            when (val created = MangaRepository.createMdList(trimmed, visibility)) {
+                is Result.Success -> {
+                    val addRes = MangaRepository.addMangaToList(mangaId, created.data.id)
+                    if (addRes is Result.Error) {
+                        _uiState.value = _uiState.value.copy(isListsLoading = false, listsError = addRes.message)
+                    } else {
+                        loadUserLists()
+                    }
+                }
+                is Result.Error -> {
+                    _uiState.value = _uiState.value.copy(isListsLoading = false, listsError = created.message)
+                }
+                else -> {}
             }
         }
     }

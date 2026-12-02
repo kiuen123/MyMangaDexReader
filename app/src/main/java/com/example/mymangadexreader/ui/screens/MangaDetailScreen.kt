@@ -14,6 +14,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
@@ -25,15 +27,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.ChapterNavigationManager
+import com.example.mymangadexreader.data.DownloadManager
+import com.example.mymangadexreader.data.worker.ChapterDownloadWorker
 import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.MangaData
+import com.example.mymangadexreader.data.model.MangaStatisticsData
 import com.example.mymangadexreader.data.model.MangaStatus
 import com.example.mymangadexreader.data.model.MdListData
 import com.example.mymangadexreader.data.ReadingHistoryEntry
@@ -77,6 +84,7 @@ fun MangaDetailScreen(
             isLoading = uiState.isListsLoading,
             error = uiState.listsError,
             onToggleList = { viewModel.toggleMangaInList(it) },
+            onCreateList = { name, vis -> viewModel.createListAndAddManga(name, vis) },
             onDismiss = { showListDialog = false }
         )
     }
@@ -220,6 +228,7 @@ fun MangaDetailScreen(
                 uiState.manga != null -> {
                     MangaDetailContent(
                         manga = uiState.manga!!,
+                        statistics = uiState.statistics,
                         chapters = uiState.chapters,
                         isChaptersLoading = uiState.isChaptersLoading,
                         chaptersError = uiState.chaptersError,
@@ -245,6 +254,7 @@ fun MangaDetailScreen(
 @Composable
 private fun MangaDetailContent(
     manga: MangaData,
+    statistics: MangaStatisticsData?,
     chapters: List<ChapterData>,
     isChaptersLoading: Boolean,
     chaptersError: String?,
@@ -261,6 +271,10 @@ private fun MangaDetailContent(
     onPickLanguage: () -> Unit,
     onSetLanguage: (LanguageOption) -> Unit
 ) {
+    val context = LocalContext.current
+    val downloadedMap by DownloadManager.downloadedChaptersFlow.collectAsStateWithLifecycle()
+    val downloadingIds by DownloadManager.downloadingIdsFlow.collectAsStateWithLifecycle()
+
     val coverRel = manga.relationships.firstOrNull { it.type == "cover_art" }
     val coverUrl = coverRel?.attributes?.fileName?.let { buildCoverUrl(manga.id, it, 512) }
     val author = manga.relationships.firstOrNull { it.type == "author" }?.attributes?.name
@@ -325,6 +339,23 @@ private fun MangaDetailContent(
                     }
                     manga.attributes.year?.let {
                         Text("Năm: $it", style = MaterialTheme.typography.labelSmall)
+                    }
+                    statistics?.let { stats ->
+                        val score = stats.rating?.bayesian ?: stats.rating?.average
+                        val scoreText = score?.let { String.format(java.util.Locale.US, "%.2f", it) }
+                        if (scoreText != null || stats.follows > 0) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = buildString {
+                                    if (scoreText != null) append("⭐ $scoreText")
+                                    if (scoreText != null && stats.follows > 0) append(" • ")
+                                    if (stats.follows > 0) append("${stats.follows} theo dõi")
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
@@ -526,6 +557,22 @@ private fun MangaDetailContent(
                 ChapterItem(
                     chapter = chapter,
                     isRead = chapter.id in readChapterIds,
+                    isDownloaded = chapter.id in downloadedMap,
+                    isDownloading = chapter.id in downloadingIds,
+                    onDownloadClick = {
+                        if (chapter.id in downloadedMap) {
+                            DownloadManager.deleteChapter(chapter.id)
+                        } else if (chapter.id !in downloadingIds) {
+                            ChapterDownloadWorker.enqueue(
+                                context = context,
+                                chapterId = chapter.id,
+                                chapterTitle = chapter.attributes.getDisplayTitle(),
+                                mangaId = manga.id,
+                                mangaTitle = manga.attributes.getTitle(),
+                                dataSaver = AppPreferences.dataSaver
+                            )
+                        }
+                    },
                     onClick = {
                         ChapterNavigationManager.setChapterList(
                             list = navChapters.map { c ->
@@ -612,50 +659,101 @@ private fun MdListSelectionDialog(
     isLoading: Boolean,
     error: String?,
     onToggleList: (String) -> Unit,
+    onCreateList: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var showCreateInline by remember { mutableStateOf(false) }
+    var newListName by remember { mutableStateOf("") }
+    var isPublic by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Thêm vào danh sách") },
         text = {
-            Box(modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
-                when {
-                    isLoading && userLists.isEmpty() -> {
-                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                    }
-                    error != null -> {
-                        Text(error, color = MaterialTheme.colorScheme.error)
-                    }
-                    userLists.isEmpty() -> {
-                        Text("Bạn chưa có danh sách nào.")
-                    }
-                    else -> {
-                        LazyColumn {
-                            items(userLists) { list ->
-                                val isInList = list.relationships
-                                    .any { it.type == "manga" && it.id == mangaId }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                    when {
+                        isLoading && userLists.isEmpty() -> {
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        }
+                        error != null -> {
+                            Text(error, color = MaterialTheme.colorScheme.error)
+                        }
+                        userLists.isEmpty() -> {
+                            Text("Bạn chưa có danh sách nào.")
+                        }
+                        else -> {
+                            LazyColumn {
+                                items(userLists) { list ->
+                                    val isInList = list.relationships
+                                        .any { it.type == "manga" && it.id == mangaId }
 
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onToggleList(list.id) }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Checkbox(
-                                        checked = isInList,
-                                        onCheckedChange = { onToggleList(list.id) }
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = list.attributes.name,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onToggleList(list.id) }
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = isInList,
+                                            onCheckedChange = { onToggleList(list.id) }
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = list.attributes.name,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (showCreateInline) {
+                    OutlinedTextField(
+                        value = newListName,
+                        onValueChange = { newListName = it },
+                        label = { Text("Tên danh sách mới") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = isPublic, onCheckedChange = { isPublic = it })
+                            Text("Công khai", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row {
+                            TextButton(onClick = { showCreateInline = false }) { Text("Hủy") }
+                            Button(
+                                onClick = {
+                                    onCreateList(newListName, if (isPublic) "public" else "private")
+                                    newListName = ""
+                                    isPublic = false
+                                    showCreateInline = false
+                                },
+                                enabled = newListName.isNotBlank()
+                            ) {
+                                Text("Tạo")
+                            }
+                        }
+                    }
+                } else {
+                    TextButton(onClick = { showCreateInline = true }) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Tạo danh sách mới")
                     }
                 }
             }
@@ -667,7 +765,14 @@ private fun MdListSelectionDialog(
 }
 
 @Composable
-private fun ChapterItem(chapter: ChapterData, isRead: Boolean, onClick: () -> Unit) {
+private fun ChapterItem(
+    chapter: ChapterData,
+    isRead: Boolean,
+    isDownloaded: Boolean,
+    isDownloading: Boolean,
+    onDownloadClick: () -> Unit,
+    onClick: () -> Unit
+) {
     val uploaderDisplay = chapter.getUploaderDisplay()
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -740,6 +845,29 @@ private fun ChapterItem(chapter: ChapterData, isRead: Boolean, onClick: () -> Un
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            IconButton(
+                onClick = onDownloadClick,
+                modifier = Modifier.size(36.dp)
+            ) {
+                when {
+                    isDownloading -> CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                    isDownloaded -> Icon(
+                        imageVector = Icons.Default.DownloadDone,
+                        contentDescription = "Đã tải (nhấn để xóa)",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    else -> Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = "Tải xuống đọc offline",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
         }
     }
 }

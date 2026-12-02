@@ -1,15 +1,20 @@
 package com.example.mymangadexreader.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,21 +29,30 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.LanguagePreference
+import com.example.mymangadexreader.data.UpdateNotificationManager
 import com.example.mymangadexreader.data.model.MangaData
+import com.example.mymangadexreader.data.model.Tag
 import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
 import com.example.mymangadexreader.ui.viewmodel.HomeViewModel
+import com.example.mymangadexreader.ui.viewmodel.MangaDemographic
+import com.example.mymangadexreader.ui.viewmodel.MangaOriginalLang
+import com.example.mymangadexreader.ui.viewmodel.MangaPubStatus
+import com.example.mymangadexreader.ui.viewmodel.MangaSortOption
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AllMangaTab(
     modifier: Modifier = Modifier,
     onMangaClick: (String) -> Unit,
+    onUpdatesClick: () -> Unit = {},
     viewModel: HomeViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val unreadUpdateCount by UpdateNotificationManager.unreadCountFlow.collectAsStateWithLifecycle()
     val gridState = rememberLazyGridState()
     var showLangPicker by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
 
     // Language picker dialog
     if (showLangPicker) {
@@ -48,6 +62,27 @@ fun AllMangaTab(
                 LanguagePreference.setLanguage(lang)
             },
             onDismiss = { showLangPicker = false }
+        )
+    }
+
+    if (showFilterSheet) {
+        FilterBottomSheet(
+            availableTags = uiState.availableTags,
+            initialStatuses = uiState.selectedStatuses,
+            initialTagIds = uiState.selectedTagIds,
+            initialExcludedTagIds = uiState.excludedTagIds,
+            initialOriginalLanguages = uiState.selectedOriginalLanguages,
+            initialDemographics = uiState.selectedDemographics,
+            initialSort = uiState.sortOption,
+            onApply = { statuses, tagIds, excludedTagIds, origLangs, demographics, sort ->
+                viewModel.applyFilters(statuses, tagIds, excludedTagIds, origLangs, demographics, sort)
+                showFilterSheet = false
+            },
+            onClear = {
+                viewModel.clearFilters()
+                showFilterSheet = false
+            },
+            onDismiss = { showFilterSheet = false }
         )
     }
 
@@ -62,6 +97,20 @@ fun AllMangaTab(
     LaunchedEffect(shouldLoadMore) {
         if (shouldLoadMore) {
             viewModel.loadMore()
+        }
+    }
+
+    LaunchedEffect(
+        uiState.sortOption,
+        uiState.selectedStatuses,
+        uiState.selectedTagIds,
+        uiState.excludedTagIds,
+        uiState.selectedOriginalLanguages,
+        uiState.selectedDemographics,
+        uiState.searchQuery
+    ) {
+        if (gridState.firstVisibleItemIndex > 0) {
+            gridState.scrollToItem(0)
         }
     }
 
@@ -81,42 +130,95 @@ fun AllMangaTab(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
-                    // Language button
-                    FilledTonalButton(
-                        onClick = { showLangPicker = true },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = "${uiState.selectedLanguage.flag} ${uiState.selectedLanguage.displayName}",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            Icons.Default.Language,
-                            contentDescription = "Chọn ngôn ngữ",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = viewModel::onSearchQueryChange,
-                    placeholder = { Text("Tìm kiếm truyện...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (uiState.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
-                                Icon(Icons.Default.Close, contentDescription = "Xóa")
+                        IconButton(onClick = onUpdatesClick) {
+                            BadgedBox(
+                                badge = {
+                                    if (unreadUpdateCount > 0) {
+                                        Badge { Text("$unreadUpdateCount") }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Default.Notifications,
+                                    contentDescription = "Truyện mới cập nhật"
+                                )
                             }
                         }
-                    },
-                    singleLine = true,
+                        // Language button
+                        FilledTonalButton(
+                            onClick = { showLangPicker = true },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "${uiState.selectedLanguage.flag} ${uiState.selectedLanguage.displayName}",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                Icons.Default.Language,
+                                contentDescription = "Chọn ngôn ngữ",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(24.dp)
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = viewModel::onSearchQueryChange,
+                        placeholder = { Text("Tìm kiếm truyện...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (uiState.searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Xóa")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(24.dp)
+                    )
+                    FilledTonalIconButton(onClick = { showFilterSheet = true }) {
+                        BadgedBox(
+                            badge = {
+                                if (uiState.activeFilterCount > 0) {
+                                    Badge { Text("${uiState.activeFilterCount}") }
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.FilterList, contentDescription = "Bộ lọc")
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MangaSortOption.entries.forEach { option ->
+                        FilterChip(
+                            selected = uiState.sortOption == option,
+                            onClick = { viewModel.selectSortOption(option) },
+                            label = { Text(option.displayName) }
+                        )
+                    }
+                }
             }
         }
 
@@ -172,6 +274,217 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel()
 ) {
     AllMangaTab(onMangaClick = onMangaClick, viewModel = viewModel)
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun FilterBottomSheet(
+    availableTags: List<Tag>,
+    initialStatuses: Set<MangaPubStatus>,
+    initialTagIds: Set<String>,
+    initialExcludedTagIds: Set<String>,
+    initialOriginalLanguages: Set<MangaOriginalLang>,
+    initialDemographics: Set<MangaDemographic>,
+    initialSort: MangaSortOption,
+    onApply: (
+        Set<MangaPubStatus>,
+        Set<String>,
+        Set<String>,
+        Set<MangaOriginalLang>,
+        Set<MangaDemographic>,
+        MangaSortOption
+    ) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedStatuses by remember { mutableStateOf(initialStatuses) }
+    var selectedTagIds by remember { mutableStateOf(initialTagIds) }
+    var excludedTagIds by remember { mutableStateOf(initialExcludedTagIds) }
+    var selectedOriginalLanguages by remember { mutableStateOf(initialOriginalLanguages) }
+    var selectedDemographics by remember { mutableStateOf(initialDemographics) }
+    var selectedSort by remember { mutableStateOf(initialSort) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Bộ lọc & Sắp xếp",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                text = "Sắp xếp theo",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                MangaSortOption.entries.forEach { option ->
+                    FilterChip(
+                        selected = selectedSort == option,
+                        onClick = { selectedSort = option },
+                        label = { Text(option.displayName) }
+                    )
+                }
+            }
+
+            Text(
+                text = "Trạng thái phát hành",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                MangaPubStatus.entries.forEach { status ->
+                    val isSelected = status in selectedStatuses
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            selectedStatuses = if (isSelected) selectedStatuses - status else selectedStatuses + status
+                        },
+                        label = { Text(status.displayName) }
+                    )
+                }
+            }
+
+            Text(
+                text = "Quốc gia / Ngôn ngữ gốc",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                MangaOriginalLang.entries.forEach { lang ->
+                    val isSelected = lang in selectedOriginalLanguages
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            selectedOriginalLanguages = if (isSelected) {
+                                selectedOriginalLanguages - lang
+                            } else {
+                                selectedOriginalLanguages + lang
+                            }
+                        },
+                        label = { Text(lang.displayName) }
+                    )
+                }
+            }
+
+            Text(
+                text = "Nhóm độc giả",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                MangaDemographic.entries.forEach { demo ->
+                    val isSelected = demo in selectedDemographics
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            selectedDemographics = if (isSelected) {
+                                selectedDemographics - demo
+                            } else {
+                                selectedDemographics + demo
+                            }
+                        },
+                        label = { Text(demo.displayName) }
+                    )
+                }
+            }
+
+            if (availableTags.isNotEmpty()) {
+                Text(
+                    text = "Thể loại (${selectedTagIds.size} chọn • ${excludedTagIds.size} loại trừ)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Chạm 1 lần để chọn, chạm lần 2 để loại trừ, lần 3 để bỏ",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    availableTags.forEach { tag ->
+                        val tagName = tag.attributes?.getName().orEmpty()
+                        if (tagName.isNotEmpty()) {
+                            val isIncluded = tag.id in selectedTagIds
+                            val isExcluded = tag.id in excludedTagIds
+                            FilterChip(
+                                selected = isIncluded || isExcluded,
+                                onClick = {
+                                    when {
+                                        !isIncluded && !isExcluded -> selectedTagIds = selectedTagIds + tag.id
+                                        isIncluded -> {
+                                            selectedTagIds = selectedTagIds - tag.id
+                                            excludedTagIds = excludedTagIds + tag.id
+                                        }
+                                        else -> excludedTagIds = excludedTagIds - tag.id
+                                    }
+                                },
+                                label = {
+                                    Text(if (isExcluded) "✕ $tagName" else tagName)
+                                },
+                                colors = if (isExcluded) {
+                                    FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                } else {
+                                    FilterChipDefaults.filterChipColors()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onClear,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Đặt lại")
+                }
+                Button(
+                    onClick = {
+                        onApply(
+                            selectedStatuses,
+                            selectedTagIds,
+                            excludedTagIds,
+                            selectedOriginalLanguages,
+                            selectedDemographics,
+                            selectedSort
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Áp dụng")
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -1,0 +1,395 @@
+package com.example.mymangadexreader.ui.screens
+
+import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
+import com.example.mymangadexreader.data.AppPreferences
+import com.example.mymangadexreader.data.AppThemeMode
+import com.example.mymangadexreader.data.LanguagePreference
+import com.example.mymangadexreader.ui.components.LanguagePickerDialog
+import com.example.mymangadexreader.ui.theme.ThemePreference
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalCoilApi::class)
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onDownloadsClick: () -> Unit = {},
+    onBackgroundSettingsChanged: (enabled: Boolean, intervalHours: Long) -> Unit = { _, _ -> }
+) {
+    val context = LocalContext.current
+    val themeMode by ThemePreference.themeModeFlow.collectAsStateWithLifecycle()
+    val currentLanguage by LanguagePreference.selectedLanguageFlow.collectAsStateWithLifecycle()
+
+    var showLangPicker by remember { mutableStateOf(false) }
+    var readingMode by remember { mutableStateOf(AppPreferences.readingMode) }
+    var readingDirection by remember { mutableStateOf(AppPreferences.readingDirection) }
+    var dataSaver by remember { mutableStateOf(AppPreferences.dataSaver) }
+    var volumeKeyNav by remember { mutableStateOf(AppPreferences.volumeKeyNavigation) }
+    var keepScreenOn by remember { mutableStateOf(AppPreferences.keepScreenOn) }
+    var selectedRatings by remember { mutableStateOf(AppPreferences.contentRatings) }
+    var bgUpdatesEnabled by remember { mutableStateOf(AppPreferences.backgroundUpdatesEnabled) }
+    var bgIntervalHours by remember { mutableLongStateOf(AppPreferences.backgroundUpdateIntervalHours) }
+    var cacheSizeBytes by remember { mutableLongStateOf(getCoilCacheSizeBytes(context)) }
+    var showClearedSnackbar by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(showClearedSnackbar) {
+        if (showClearedSnackbar) {
+            snackbarHostState.showSnackbar("Đã xóa bộ nhớ đệm ảnh")
+            showClearedSnackbar = false
+        }
+    }
+
+    if (showLangPicker) {
+        LanguagePickerDialog(
+            currentLanguage = currentLanguage,
+            onLanguageSelected = { lang -> LanguagePreference.setLanguage(lang) },
+            onDismiss = { showLangPicker = false }
+        )
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Cài đặt", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                )
+            )
+        }
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // ── Giao diện ──
+            SettingsSectionCard(title = "Giao diện", icon = Icons.Default.Palette) {
+                Text(
+                    "Chế độ màu",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val options = listOf(
+                        AppThemeMode.SYSTEM to "Hệ thống",
+                        AppThemeMode.LIGHT to "Sáng",
+                        AppThemeMode.DARK to "Tối",
+                        AppThemeMode.AMOLED to "AMOLED Đen"
+                    )
+                    options.forEach { (mode, label) ->
+                        FilterChip(
+                            selected = themeMode == mode,
+                            onClick = { ThemePreference.setThemeMode(mode) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+
+            // ── Ngôn ngữ & Nội dung ──
+            SettingsSectionCard(title = "Ngôn ngữ & Nội dung", icon = Icons.Default.Language) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showLangPicker = true }
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Ngôn ngữ dịch mặc định", fontWeight = FontWeight.Medium)
+                        Text(
+                            "${currentLanguage.flag} ${currentLanguage.displayName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    TextButton(onClick = { showLangPicker = true }) {
+                        Text("Thay đổi")
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                Text("Phân loại nội dung hiển thị", fontWeight = FontWeight.Medium)
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val ratingOptions = listOf(
+                        "safe" to "An toàn (Safe)",
+                        "suggestive" to "Nhạy cảm nhẹ",
+                        "erotica" to "18+ (Erotica)"
+                    )
+                    ratingOptions.forEach { (key, label) ->
+                        val selected = key in selectedRatings
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                val next = if (selected) selectedRatings - key else selectedRatings + key
+                                val finalSet = if (next.isEmpty()) setOf("safe") else next
+                                selectedRatings = finalSet
+                                AppPreferences.contentRatings = finalSet
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+
+            // ── Trình đọc mặc định ──
+            SettingsSectionCard(title = "Trình đọc mặc định") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Chế độ đọc", fontWeight = FontWeight.Medium)
+                    FilledTonalButton(onClick = {
+                        readingMode = if (readingMode == "SCROLL") "PAGE" else "SCROLL"
+                        AppPreferences.readingMode = readingMode
+                    }) {
+                        Text(if (readingMode == "SCROLL") "Cuộn dọc" else "Lật trang")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Hướng lật trang", fontWeight = FontWeight.Medium)
+                    FilledTonalButton(onClick = {
+                        readingDirection = if (readingDirection == "LTR") "RTL" else "LTR"
+                        AppPreferences.readingDirection = readingDirection
+                    }) {
+                        Text(if (readingDirection == "LTR") "Trái → Phải" else "Phải → Trái")
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                SettingsSwitchRow(
+                    title = "Tiết kiệm dữ liệu (Data Saver)",
+                    subtitle = "Tải ảnh chất lượng nhẹ hơn",
+                    checked = dataSaver,
+                    onCheckedChange = {
+                        dataSaver = it
+                        AppPreferences.dataSaver = it
+                    }
+                )
+                SettingsSwitchRow(
+                    title = "Chuyển trang bằng nút âm lượng",
+                    subtitle = "Dùng phím +/- để sang trang khi đọc",
+                    checked = volumeKeyNav,
+                    onCheckedChange = {
+                        volumeKeyNav = it
+                        AppPreferences.volumeKeyNavigation = it
+                    }
+                )
+                SettingsSwitchRow(
+                    title = "Giữ màn hình luôn sáng",
+                    subtitle = "Không tự tắt màn hình trong trình đọc",
+                    checked = keepScreenOn,
+                    onCheckedChange = {
+                        keepScreenOn = it
+                        AppPreferences.keepScreenOn = it
+                    }
+                )
+            }
+
+            // ── Thông báo nền ──
+            SettingsSectionCard(title = "Thông báo chapter mới", icon = Icons.Default.NotificationsActive) {
+                SettingsSwitchRow(
+                    title = "Tự động kiểm tra nền",
+                    subtitle = "Kiểm tra truyện theo dõi định kỳ bằng WorkManager",
+                    checked = bgUpdatesEnabled,
+                    onCheckedChange = {
+                        bgUpdatesEnabled = it
+                        AppPreferences.backgroundUpdatesEnabled = it
+                        onBackgroundSettingsChanged(it, bgIntervalHours)
+                    }
+                )
+                if (bgUpdatesEnabled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Chu kỳ kiểm tra", style = MaterialTheme.typography.bodySmall)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(6L, 12L, 24L).forEach { hours ->
+                            FilterChip(
+                                selected = bgIntervalHours == hours,
+                                onClick = {
+                                    bgIntervalHours = hours
+                                    AppPreferences.backgroundUpdateIntervalHours = hours
+                                    onBackgroundSettingsChanged(bgUpdatesEnabled, hours)
+                                },
+                                label = { Text("${hours} giờ") }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ── Lưu trữ & Offline ──
+            SettingsSectionCard(title = "Lưu trữ & Offline", icon = Icons.Default.Download) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onDownloadsClick() }
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Quản lý truyện đã tải", fontWeight = FontWeight.Medium)
+                        Text(
+                            "Xem và xóa các chương đã lưu offline",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = onDownloadsClick) {
+                        Text("Mở")
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Bộ nhớ đệm ảnh (Coil)", fontWeight = FontWeight.Medium)
+                        Text(
+                            formatBytes(cacheSizeBytes),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            context.imageLoader.memoryCache?.clear()
+                            context.imageLoader.diskCache?.clear()
+                            cacheSizeBytes = getCoilCacheSizeBytes(context)
+                            showClearedSnackbar = true
+                        }
+                    ) {
+                        Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Xóa cache")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (icon != null) {
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@OptIn(ExperimentalCoilApi::class)
+private fun getCoilCacheSizeBytes(context: Context): Long {
+    return context.imageLoader.diskCache?.size ?: 0L
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 KB"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    return if (mb >= 1.0) String.format(Locale.US, "%.2f MB", mb)
+    else String.format(Locale.US, "%.0f KB", kb)
+}

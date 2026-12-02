@@ -13,7 +13,9 @@ object ReadingHistoryManager {
     private const val PREFS_NAME = "reading_history"
     private const val KEY_ENTRIES = "entries"
     private const val KEY_READ_CHAPTERS = "read_chapters"
+    private const val KEY_CHAPTER_PAGES = "chapter_pages"
     private const val MAX_ENTRIES = 50
+    private const val MAX_CHAPTER_PAGES = 200
 
     private lateinit var prefs: SharedPreferences
     private val gson = Gson()
@@ -25,10 +27,19 @@ object ReadingHistoryManager {
     private val _readChapterIds = MutableStateFlow<Set<String>>(emptySet())
     val readChapterIdsFlow: StateFlow<Set<String>> = _readChapterIds.asStateFlow()
 
+    private val chapterPages = LinkedHashMap<String, Int>()
+
     fun init(context: Context) {
         prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         loadFromPrefs()
         loadReadChaptersFromPrefs()
+        loadChapterPagesFromPrefs()
+    }
+
+    fun getSavedPage(chapterId: String): Int {
+        return chapterPages[chapterId]
+            ?: _entries.value.firstOrNull { it.chapterId == chapterId }?.currentPage
+            ?: 0
     }
 
     fun isChapterRead(chapterId: String): Boolean = chapterId in _readChapterIds.value
@@ -62,6 +73,7 @@ object ReadingHistoryManager {
     fun updateProgress(chapterId: String, currentPage: Int, totalPages: Int) {
         if (!::prefs.isInitialized) return
         markChapterAsRead(chapterId)
+        saveChapterPage(chapterId, currentPage)
         val current = _entries.value.toMutableList()
         val idx = current.indexOfFirst { it.chapterId == chapterId }
         if (idx >= 0) {
@@ -72,6 +84,29 @@ object ReadingHistoryManager {
             )
             _entries.value = current
             saveToPrefs(current)
+        }
+    }
+
+    private fun saveChapterPage(chapterId: String, page: Int) {
+        chapterPages.remove(chapterId)
+        chapterPages[chapterId] = page
+        if (chapterPages.size > MAX_CHAPTER_PAGES) {
+            val oldestKey = chapterPages.keys.firstOrNull()
+            if (oldestKey != null) chapterPages.remove(oldestKey)
+        }
+        prefs.edit().putString(KEY_CHAPTER_PAGES, gson.toJson(chapterPages)).apply()
+    }
+
+    private fun loadChapterPagesFromPrefs() {
+        val json = prefs.getString(KEY_CHAPTER_PAGES, null) ?: return
+        val type = object : TypeToken<LinkedHashMap<String, Int>>() {}.type
+        try {
+            val loaded: LinkedHashMap<String, Int>? = gson.fromJson(json, type)
+            if (loaded != null) {
+                chapterPages.clear()
+                chapterPages.putAll(loaded)
+            }
+        } catch (_: Exception) {
         }
     }
 

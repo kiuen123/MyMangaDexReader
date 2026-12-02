@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,6 +27,7 @@ import com.example.mymangadexreader.ui.viewmodel.ProfileViewModel
 @Composable
 fun ProfileTab(
     modifier: Modifier = Modifier,
+    onSettingsClick: () -> Unit = {},
     onLogout: () -> Unit,
     viewModel: ProfileViewModel = viewModel()
 ) {
@@ -149,7 +151,19 @@ fun ProfileTab(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(32.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    FilledTonalButton(
+                        onClick = onSettingsClick,
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Cài đặt ứng dụng", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     // Logout button
                     OutlinedButton(

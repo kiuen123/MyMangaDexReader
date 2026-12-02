@@ -7,13 +7,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.*
@@ -38,6 +40,14 @@ fun MdListTab(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showCreateDialog by remember { mutableStateOf(false) }
     var listToEdit by remember { mutableStateOf<MdListData?>(null) }
+    var listToDelete by remember { mutableStateOf<MdListData?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.actionMessage) {
+        val msg = uiState.actionMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearActionMessage()
+    }
 
     // Handle back button when a list is selected
     BackHandler(enabled = uiState.selectedList != null) {
@@ -67,123 +77,207 @@ fun MdListTab(
         )
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        // Top bar
-        Surface(color = MaterialTheme.colorScheme.primaryContainer) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (uiState.selectedList != null) {
-                    IconButton(onClick = { viewModel.clearSelectedList() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = uiState.selectedList!!.attributes.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                } else {
-                    Text(
-                        "MDLists của tôi",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = { showCreateDialog = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "Tạo danh sách")
+    if (listToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { listToDelete = null },
+            title = { Text("Xóa danh sách?") },
+            text = {
+                Text("Bạn có chắc muốn xóa danh sách \"${listToDelete!!.attributes.name}\"? Hành động này không thể hoàn tác.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteList(listToDelete!!.id)
+                        listToDelete = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Xóa")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { listToDelete = null }) {
+                    Text("Hủy")
+                }
+            }
+        )
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            // Top bar
+            Surface(color = MaterialTheme.colorScheme.primaryContainer) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (uiState.selectedList != null) {
+                        val currentList = uiState.selectedList!!
+                        IconButton(onClick = { viewModel.clearSelectedList() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = currentList.attributes.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { listToEdit = currentList }) {
+                            Icon(Icons.Default.Edit, contentDescription = "Sửa danh sách")
+                        }
+                        IconButton(onClick = { listToDelete = currentList }) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Xóa danh sách",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else {
+                        Text(
+                            "MDLists của tôi",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f).padding(start = 4.dp)
+                        )
+                        IconButton(onClick = { showCreateDialog = true }) {
+                            Icon(Icons.Default.Add, contentDescription = "Tạo danh sách")
+                        }
                     }
                 }
             }
-        }
 
-        Box(modifier = Modifier.weight(1f)) {
-            when {
-                // ── List overview ──────────────────────────────────────────────
-                uiState.selectedList == null -> {
-                    when {
-                        uiState.isLoading -> {
-                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                        }
-                        uiState.error != null -> {
-                            Column(
-                                modifier = Modifier.align(Alignment.Center),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = uiState.error ?: "Lỗi",
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                                Button(onClick = viewModel::loadLists) { Text("Thử lại") }
+            if (uiState.isMutating) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            Box(modifier = Modifier.weight(1f)) {
+                when {
+                    // ── List overview ──────────────────────────────────────────────
+                    uiState.selectedList == null -> {
+                        when {
+                            uiState.isLoading -> {
+                                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                             }
-                        }
-                        uiState.lists.isEmpty() -> {
-                            Text(
-                                text = "Chưa có danh sách nào.",
-                                modifier = Modifier.align(Alignment.Center),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        else -> {
-                            LazyColumn(contentPadding = PaddingValues(12.dp)) {
-                                items(uiState.lists, key = { it.id }) { list ->
-                                    MdListCard(
-                                        list = list,
-                                        onClick = { viewModel.selectList(list) },
-                                        onEdit = { listToEdit = list },
-                                        onDelete = { viewModel.deleteList(list.id) }
+                            uiState.error != null -> {
+                                Column(
+                                    modifier = Modifier.align(Alignment.Center),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = uiState.error ?: "Lỗi",
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Button(onClick = viewModel::loadLists) { Text("Thử lại") }
+                                }
+                            }
+                            uiState.lists.isEmpty() -> {
+                                Column(
+                                    modifier = Modifier.align(Alignment.Center),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        text = "Chưa có danh sách nào.",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Button(onClick = { showCreateDialog = true }) {
+                                        Icon(Icons.Default.Add, contentDescription = null)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Tạo danh sách mới")
+                                    }
+                                }
+                            }
+                            else -> {
+                                LazyColumn(contentPadding = PaddingValues(12.dp)) {
+                                    items(uiState.lists, key = { it.id }) { list ->
+                                        MdListCard(
+                                            list = list,
+                                            onClick = { viewModel.selectList(list) },
+                                            onEdit = { listToEdit = list },
+                                            onDelete = { listToDelete = list }
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                // ── Selected list manga grid ────────────────────────────────────
-                else -> {
-                    when {
-                        uiState.isMangaLoading -> {
-                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                        }
-                        uiState.mangaError != null -> {
-                            Column(
-                                modifier = Modifier.align(Alignment.Center),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    uiState.mangaError ?: "Lỗi",
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                                Button(onClick = { viewModel.selectList(uiState.selectedList!!) }) {
-                                    Text("Thử lại")
+                    // ── Selected list manga grid ────────────────────────────────────
+                    else -> {
+                        when {
+                            uiState.isMangaLoading -> {
+                                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                            }
+                            uiState.mangaError != null -> {
+                                Column(
+                                    modifier = Modifier.align(Alignment.Center),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        uiState.mangaError ?: "Lỗi",
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(16.dp)
+                                    )
+                                    Button(onClick = { viewModel.selectList(uiState.selectedList!!) }) {
+                                        Text("Thử lại")
+                                    }
                                 }
                             }
-                        }
-                        uiState.listManga.isEmpty() -> {
-                            Text(
-                                "Danh sách này trống.",
-                                modifier = Modifier.align(Alignment.Center),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        else -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(minSize = 150.dp),
-                                contentPadding = PaddingValues(8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(uiState.listManga, key = { it.id }) { manga ->
-                                    MangaCard(manga = manga, onClick = { onMangaClick(manga.id) })
+                            uiState.listManga.isEmpty() -> {
+                                Text(
+                                    "Danh sách này trống.",
+                                    modifier = Modifier.align(Alignment.Center),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            else -> {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Adaptive(minSize = 150.dp),
+                                    contentPadding = PaddingValues(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(uiState.listManga, key = { it.id }) { manga ->
+                                        Box {
+                                            MangaCard(
+                                                manga = manga,
+                                                onClick = { onMangaClick(manga.id) }
+                                            )
+                                            Surface(
+                                                onClick = { viewModel.removeMangaFromSelectedList(manga.id) },
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                                                tonalElevation = 2.dp,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(6.dp)
+                                                    .size(28.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Close,
+                                                        contentDescription = "Xóa khỏi danh sách",
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -247,7 +341,7 @@ private fun MdListCard(
                     onDismissRequest = { showMenu = false }
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Đổi tên") },
+                        text = { Text("Sửa danh sách") },
                         onClick = {
                             showMenu = false
                             onEdit()
@@ -302,7 +396,7 @@ private fun MdListEditDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name, visibility) },
+                onClick = { onConfirm(name.trim(), visibility) },
                 enabled = name.isNotBlank()
             ) {
                 Text(if (isEdit) "Lưu" else "Tạo")
@@ -313,4 +407,3 @@ private fun MdListEditDialog(
         }
     )
 }
-

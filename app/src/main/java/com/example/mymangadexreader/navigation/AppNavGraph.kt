@@ -1,15 +1,20 @@
 package com.example.mymangadexreader.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.mymangadexreader.data.worker.ChapterUpdateWorker
+import com.example.mymangadexreader.ui.screens.DownloadsScreen
 import com.example.mymangadexreader.ui.screens.LoginScreen
 import com.example.mymangadexreader.ui.screens.MainScreen
 import com.example.mymangadexreader.ui.screens.MangaDetailScreen
 import com.example.mymangadexreader.ui.screens.ReaderScreen
+import com.example.mymangadexreader.ui.screens.SettingsScreen
+import com.example.mymangadexreader.ui.screens.UpdatesScreen
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -17,6 +22,9 @@ import java.nio.charset.StandardCharsets
 object Routes {
     const val LOGIN = "login"
     const val MAIN = "main"
+    const val UPDATES = "updates"
+    const val SETTINGS = "settings"
+    const val DOWNLOADS = "downloads"
     const val MANGA_DETAIL = "manga/{mangaId}"
     const val READER = "reader/{chapterId}/{chapterTitle}"
 
@@ -51,11 +59,46 @@ fun AppNavGraph() {
                 onChapterClick = { chapterId, chapterTitle ->
                     navController.navigate(Routes.reader(chapterId, chapterTitle))
                 },
+                onUpdatesClick = {
+                    navController.navigate(Routes.UPDATES)
+                },
+                onSettingsClick = {
+                    navController.navigate(Routes.SETTINGS)
+                },
                 onLogout = {
                     navController.navigate(Routes.LOGIN) {
                         popUpTo(Routes.MAIN) { inclusive = true }
                     }
                 }
+            )
+        }
+
+        composable(Routes.UPDATES) {
+            UpdatesScreen(
+                onMangaClick = { mangaId ->
+                    navController.navigate(Routes.mangaDetail(mangaId))
+                },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.SETTINGS) {
+            val context = LocalContext.current
+            SettingsScreen(
+                onBack = { navController.popBackStack() },
+                onDownloadsClick = { navController.navigate(Routes.DOWNLOADS) },
+                onBackgroundSettingsChanged = { enabled, intervalHours ->
+                    ChapterUpdateWorker.schedule(context, enabled, intervalHours)
+                }
+            )
+        }
+
+        composable(Routes.DOWNLOADS) {
+            DownloadsScreen(
+                onChapterClick = { chapterId, chapterTitle ->
+                    navController.navigate(Routes.reader(chapterId, chapterTitle))
+                },
+                onBack = { navController.popBackStack() }
             )
         }
 

@@ -25,7 +25,9 @@ data class MangaAttributes(
     val year: Int?,
     val state: String?,
     val lastChapter: String?,
-    val availableTranslatedLanguages: List<String?>?
+    val availableTranslatedLanguages: List<String?>?,
+    val updatedAt: String? = null,
+    val latestUploadedChapter: String? = null
 ) {
     fun getTitle(): String =
         title["en"] ?: title.values.firstOrNull() ?: "Unknown Title"
@@ -34,13 +36,19 @@ data class MangaAttributes(
         description?.get("en") ?: description?.values?.firstOrNull() ?: "No description."
 }
 
+data class TagListResponse(
+    val result: String,
+    val data: List<Tag>
+)
+
 data class Tag(
     val id: String,
     val attributes: TagAttributes?
 )
 
 data class TagAttributes(
-    val name: Map<String, String>
+    val name: Map<String, String>,
+    val group: String? = null
 ) {
     fun getName(): String = name["en"] ?: name.values.firstOrNull() ?: ""
 }
@@ -129,3 +137,19 @@ data class MangaStatusResponse(
 data class SetStatusRequest(val status: String?)
 
 data class SimpleResponse(val result: String)
+
+// ───── Manga Statistics ─────
+data class MangaStatisticsResponse(
+    val result: String,
+    val statistics: Map<String, MangaStatisticsData> = emptyMap()
+)
+
+data class MangaStatisticsData(
+    val rating: MangaRatingStats? = null,
+    val follows: Int = 0
+)
+
+data class MangaRatingStats(
+    val average: Double? = null,
+    val bayesian: Double? = null
+)
