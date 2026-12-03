@@ -4,8 +4,8 @@
 
 > **Ghi chú:** Toàn bộ dự án được viết và phát triển bởi AI.
 
-- **Phiên bản hiện tại:** `v0.0.7` (`versionCode = 7`)
-- **Tải bản cài đặt:** [GitHub Releases](https://github.com/kiuen123/MyMangaDexReader/releases/tag/v0.0.7)
+- **Phiên bản hiện tại:** `v0.0.8` (`versionCode = 8`)
+- **Tải bản cài đặt:** [GitHub Releases](https://github.com/kiuen123/MyMangaDexReader/releases/tag/v0.0.8)
 - **Yêu cầu hệ thống:** Android 8.0+ (`minSdk = 26`, `targetSdk = 36`)
 
 ---
@@ -47,6 +47,7 @@
 - **Thống kê đọc:** Màn hình thống kê chuỗi ngày đọc, thể loại hay đọc và biểu đồ 7 ngày gần nhất (`StatsScreen`).
 - **Widget màn hình chính (Jetpack Glance):** Widget *Tiếp tục đọc* và *Cập nhật mới*.
 - **Sao lưu & Bảo mật:** Xuất/nhập sao lưu dữ liệu dạng JSON (Storage Access Framework), mã hóa token bằng `EncryptedSharedPreferences`, khóa ứng dụng bằng **sinh trắc học (Biometric)** và tùy chọn chống chụp màn hình (`FLAG_SECURE`).
+- **Tự động cập nhật trong ứng dụng:** Tự kiểm tra bản phát hành mới từ GitHub Releases khi mở app hoặc kiểm tra thủ công trong Cài đặt, hỗ trợ bỏ qua phiên bản, tải APK trực tiếp có thanh tiến trình và mở trình cài đặt hệ thống qua `FileProvider`.
 
 ---
 

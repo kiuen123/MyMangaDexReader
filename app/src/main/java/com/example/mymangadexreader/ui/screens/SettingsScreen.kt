@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,12 +28,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
+import com.example.mymangadexreader.BuildConfig
 import com.example.mymangadexreader.data.AppPreferences
+import com.example.mymangadexreader.data.AppReleaseInfo
 import com.example.mymangadexreader.data.AppThemeMode
+import com.example.mymangadexreader.data.AppUpdateCheckResult
+import com.example.mymangadexreader.data.AppUpdateManager
 import com.example.mymangadexreader.data.BackupManager
 import com.example.mymangadexreader.data.LanguagePreference
+import com.example.mymangadexreader.ui.components.AppUpdateDialog
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
 import com.example.mymangadexreader.ui.theme.ThemePreference
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalCoilApi::class)
@@ -63,9 +70,13 @@ fun SettingsScreen(
     var downloadChargingOnly by remember { mutableStateOf(AppPreferences.downloadChargingOnly) }
     var appLockEnabled by remember { mutableStateOf(AppPreferences.appLockEnabled) }
     var hideInRecents by remember { mutableStateOf(AppPreferences.hideInRecents) }
+    var autoCheckAppUpdate by remember { mutableStateOf(AppPreferences.autoCheckAppUpdate) }
+    var isCheckingAppUpdate by remember { mutableStateOf(false) }
+    var availableAppUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
     var cacheSizeBytes by remember { mutableLongStateOf(getCoilCacheSizeBytes(context)) }
     var snackbarMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -115,6 +126,15 @@ fun SettingsScreen(
             currentLanguage = currentLanguage,
             onLanguageSelected = { lang -> LanguagePreference.setLanguage(lang) },
             onDismiss = { showLangPicker = false }
+        )
+    }
+
+    availableAppUpdate?.let { release ->
+        AppUpdateDialog(
+            release = release,
+            showSkipButton = true,
+            onDismiss = { availableAppUpdate = null },
+            onInstallError = { snackbarMessage = it }
         )
     }
 
@@ -474,6 +494,63 @@ fun SettingsScreen(
                         AppPreferences.hideInRecents = it
                     }
                 )
+            }
+
+            // ── Cập nhật ứng dụng ──
+            SettingsSectionCard(title = "Cập nhật ứng dụng", icon = Icons.Default.SystemUpdate) {
+                Text(
+                    text = "Phiên bản hiện tại: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingsSwitchRow(
+                    title = "Tự kiểm tra khi mở ứng dụng",
+                    subtitle = "Thông báo khi có bản phát hành mới trên GitHub",
+                    checked = autoCheckAppUpdate,
+                    onCheckedChange = {
+                        autoCheckAppUpdate = it
+                        AppPreferences.autoCheckAppUpdate = it
+                    }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        if (!isCheckingAppUpdate) {
+                            isCheckingAppUpdate = true
+                            scope.launch {
+                                when (val res = AppUpdateManager.checkForUpdate(forceManual = true)) {
+                                    is AppUpdateCheckResult.UpdateAvailable -> {
+                                        availableAppUpdate = res.release
+                                    }
+                                    AppUpdateCheckResult.UpToDate -> {
+                                        snackbarMessage = "Bạn đang dùng phiên bản mới nhất (v${BuildConfig.VERSION_NAME})"
+                                    }
+                                    is AppUpdateCheckResult.Error -> {
+                                        snackbarMessage = res.message
+                                    }
+                                }
+                                isCheckingAppUpdate = false
+                            }
+                        }
+                    },
+                    enabled = !isCheckingAppUpdate,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isCheckingAppUpdate) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Đang kiểm tra...")
+                    } else {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Kiểm tra cập nhật ngay")
+                    }
+                }
             }
         }
     }

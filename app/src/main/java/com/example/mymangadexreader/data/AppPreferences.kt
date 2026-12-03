@@ -32,6 +32,8 @@ object AppPreferences {
     private const val KEY_DOWNLOAD_CHARGING_ONLY = "download_charging_only"
     private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
     private const val KEY_HIDE_IN_RECENTS = "hide_in_recents"
+    private const val KEY_AUTO_CHECK_APP_UPDATE = "auto_check_app_update"
+    private const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
 
     private lateinit var prefs: SharedPreferences
 
@@ -142,5 +144,20 @@ object AppPreferences {
         set(value) {
             if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_HIDE_IN_RECENTS, value).apply()
             _hideInRecentsFlow.value = value
+        }
+
+    var autoCheckAppUpdate: Boolean
+        get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_AUTO_CHECK_APP_UPDATE, true) else true
+        set(value) { if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_AUTO_CHECK_APP_UPDATE, value).apply() }
+
+    var skippedUpdateVersion: String?
+        get() = if (::prefs.isInitialized) prefs.getString(KEY_SKIPPED_UPDATE_VERSION, null) else null
+        set(value) {
+            if (::prefs.isInitialized) {
+                prefs.edit().apply {
+                    if (value.isNullOrBlank()) remove(KEY_SKIPPED_UPDATE_VERSION)
+                    else putString(KEY_SKIPPED_UPDATE_VERSION, value)
+                }.apply()
+            }
         }
 }

@@ -22,6 +22,9 @@ import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.mymangadexreader.data.AppPreferences
+import com.example.mymangadexreader.data.AppReleaseInfo
+import com.example.mymangadexreader.data.AppUpdateCheckResult
+import com.example.mymangadexreader.data.AppUpdateManager
 import com.example.mymangadexreader.data.DownloadManager
 import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.MangaReaderSettingsManager
@@ -35,6 +38,7 @@ import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.worker.ChapterUpdateWorker
 import com.example.mymangadexreader.navigation.AppNavGraph
+import com.example.mymangadexreader.ui.components.AppUpdateDialog
 import com.example.mymangadexreader.ui.screens.MdListLinkParser
 import com.example.mymangadexreader.ui.theme.MyMangaDexReaderTheme
 import com.example.mymangadexreader.ui.theme.ThemePreference
@@ -48,6 +52,8 @@ class MainActivity : FragmentActivity() {
 
     private var isUnlockedState = mutableStateOf(true)
     private var pendingListIdState = mutableStateOf<String?>(null)
+    private var availableAppUpdateState = mutableStateOf<AppReleaseInfo?>(null)
+    private var hasCheckedAppUpdate = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,6 +75,7 @@ class MainActivity : FragmentActivity() {
             AppPreferences.backgroundUpdatesEnabled,
             AppPreferences.backgroundUpdateIntervalHours
         )
+        AppUpdateManager.cleanupOldApks(applicationContext)
 
         if (AppPreferences.appLockEnabled) {
             isUnlockedState.value = false
@@ -89,6 +96,17 @@ class MainActivity : FragmentActivity() {
             val themeMode by ThemePreference.themeModeFlow.collectAsStateWithLifecycle()
             val hideInRecents by AppPreferences.hideInRecentsFlow.collectAsStateWithLifecycle()
             val isUnlocked by isUnlockedState
+            val availableUpdate by availableAppUpdateState
+
+            LaunchedEffect(isUnlocked) {
+                if (isUnlocked && AppPreferences.autoCheckAppUpdate && !hasCheckedAppUpdate) {
+                    hasCheckedAppUpdate = true
+                    val result = AppUpdateManager.checkForUpdate(forceManual = false)
+                    if (result is AppUpdateCheckResult.UpdateAvailable) {
+                        availableAppUpdateState.value = result.release
+                    }
+                }
+            }
 
             LaunchedEffect(hideInRecents) {
                 if (hideInRecents) {
@@ -109,6 +127,13 @@ class MainActivity : FragmentActivity() {
                             pendingListId = pendingListId,
                             onConsumePendingListId = { pendingListIdState.value = null }
                         )
+                        availableUpdate?.let { release ->
+                            AppUpdateDialog(
+                                release = release,
+                                showSkipButton = true,
+                                onDismiss = { availableAppUpdateState.value = null }
+                            )
+                        }
                     } else {
                         Box(
                             modifier = Modifier.fillMaxSize().padding(24.dp),

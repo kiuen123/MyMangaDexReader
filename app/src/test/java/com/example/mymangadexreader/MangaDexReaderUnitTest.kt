@@ -714,6 +714,92 @@ class MangaDexReaderUnitTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun appUpdateManager_comparesSemanticVersionsCorrectly() {
+        val mgr = com.example.mymangadexreader.data.AppUpdateManager
+        assertTrue(mgr.isNewerVersion("v0.0.8", "0.0.7"))
+        assertTrue(mgr.isNewerVersion("v0.1.0", "0.0.7"))
+        assertTrue(mgr.isNewerVersion("1.0.0", "0.9.9"))
+        assertTrue(!mgr.isNewerVersion("v0.0.7", "0.0.7"))
+        assertTrue(!mgr.isNewerVersion("v0.0.6", "0.0.7"))
+        assertTrue(mgr.isNewerVersion("v0.0.8", "0.0.8-beta"))
+        assertTrue(!mgr.isNewerVersion("v0.0.8-beta", "0.0.8"))
+    }
+
+    @Test
+    fun appUpdateManager_parsesGitHubReleaseJsonAndPrefersSignedApk() {
+        val mgr = com.example.mymangadexreader.data.AppUpdateManager
+        val json = """
+            {
+              "tag_name": "v0.0.8",
+              "name": "MyMangaDexReader v0.0.8",
+              "body": "- Auto update feature",
+              "draft": false,
+              "prerelease": false,
+              "html_url": "https://github.com/kiuen123/MyMangaDexReader/releases/tag/v0.0.8",
+              "assets": [
+                {
+                  "name": "app-release-unsigned.apk",
+                  "size": 1000,
+                  "browser_download_url": "https://example.com/unsigned.apk"
+                },
+                {
+                  "name": "MyMangaDexReader-v0.0.8.apk",
+                  "size": 24720128,
+                  "browser_download_url": "https://example.com/MyMangaDexReader-v0.0.8.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val info = mgr.parseReleaseJson(json)
+        assertEquals("v0.0.8", info?.tagName)
+        assertEquals("0.0.8", info?.versionName)
+        assertEquals("MyMangaDexReader-v0.0.8.apk", info?.apkFileName)
+        assertEquals(24720128L, info?.apkSizeBytes)
+        assertEquals("https://example.com/MyMangaDexReader-v0.0.8.apk", info?.apkDownloadUrl)
+
+        val draftJson = json.replace("\"draft\": false", "\"draft\": true")
+        assertEquals(null, mgr.parseReleaseJson(draftJson))
+    }
+
+    @Test
+    fun appUpdateManager_checkForUpdateDetectsNewerAndUpToDateReleases() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"tag_name":"v0.0.8","name":"v0.0.8","body":"New release","draft":false,"prerelease":false,"assets":[{"name":"MyMangaDexReader-v0.0.8.apk","size":1234,"browser_download_url":"https://example.com/v0.0.8.apk"}]}"""
+            )
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"tag_name":"v0.0.7","name":"v0.0.7","body":"Current","draft":false,"prerelease":false,"assets":[{"name":"MyMangaDexReader-v0.0.7.apk","size":1234,"browser_download_url":"https://example.com/v0.0.7.apk"}]}"""
+            )
+        )
+        server.start()
+        try {
+            val url = server.url("/repos/kiuen123/MyMangaDexReader/releases/latest").toString()
+            val newerRes = com.example.mymangadexreader.data.AppUpdateManager.checkForUpdate(
+                forceManual = true,
+                releaseUrl = url,
+                currentVersion = "0.0.7"
+            )
+            assertTrue(newerRes is com.example.mymangadexreader.data.AppUpdateCheckResult.UpdateAvailable)
+            assertEquals(
+                "0.0.8",
+                (newerRes as com.example.mymangadexreader.data.AppUpdateCheckResult.UpdateAvailable).release.versionName
+            )
+
+            val upToDateRes = com.example.mymangadexreader.data.AppUpdateManager.checkForUpdate(
+                forceManual = true,
+                releaseUrl = url,
+                currentVersion = "0.0.7"
+            )
+            assertTrue(upToDateRes is com.example.mymangadexreader.data.AppUpdateCheckResult.UpToDate)
+        } finally {
+            server.shutdown()
+        }
+    }
 }
 
 private fun MockWebServer.lastPathOrSkip(): Boolean {
