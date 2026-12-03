@@ -88,7 +88,9 @@ class SecretHomeViewModel : ViewModel() {
             .onEach { blockedIds ->
                 if (blockedIds.isNotEmpty()) {
                     val filtered = _uiState.value.galleries.filter { g ->
-                        g.tags.none { it.id in blockedIds }
+                        @Suppress("USELESS_ELVIS")
+                        val tags = g.tags ?: emptyList()
+                        tags.none { it.id in blockedIds }
                     }
                     if (filtered.size != _uiState.value.galleries.size) {
                         _uiState.value = _uiState.value.copy(galleries = filtered)
@@ -295,11 +297,17 @@ class SecretHomeViewModel : ViewModel() {
         when (result) {
             is NhentaiResult.Success -> {
                 val data = result.data
-                val merged = if (reset) data.result else (_uiState.value.galleries + data.result).distinctBy { it.id }
-                val newTags = data.result.flatMap { it.tags }
+                @Suppress("USELESS_ELVIS")
+                val safeResult = data.result ?: emptyList()
+                val merged = if (reset) safeResult else (_uiState.value.galleries + safeResult).distinctBy { it.id }
+                val allTagsFromPage = safeResult.flatMap {
+                    @Suppress("USELESS_ELVIS")
+                    (it.tags ?: emptyList())
+                }
+                val newTags = allTagsFromPage
                     .filter { it.type.equals("tag", ignoreCase = true) && it.name.isNotBlank() }
                     .map { it.name.lowercase() }
-                val newArtists = data.result.flatMap { it.tags }
+                val newArtists = allTagsFromPage
                     .filter { it.type.equals("artist", ignoreCase = true) && it.name.isNotBlank() }
                     .map { it.name.lowercase() }
                 _uiState.value = _uiState.value.copy(

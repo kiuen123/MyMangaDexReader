@@ -1,8 +1,12 @@
 package com.example.mymangadexreader.data.secret
 
 import com.google.gson.Gson
+import com.google.gson.JsonArray
 import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -118,7 +122,7 @@ object NhentaiRepository {
                 httpCode = code
             )
             code == 429 -> NhentaiResult.Error(
-                message = "Quá nhiều yêu cầu, vui lòng thử lại sau (HTTP 429).",
+                message = "Quá nhiều yêu cầu (HTTP 429). Vui lòng nhập Auth Token hoặc thử lại sau.",
                 kind = NhentaiErrorKind.RATE_LIMIT,
                 httpCode = code
             )
@@ -133,13 +137,20 @@ object NhentaiRepository {
     private suspend inline fun <T> safeCall(crossinline block: suspend () -> Response<T>): NhentaiResult<T> =
         withContext(Dispatchers.IO) {
             try {
-                val resp = block()
+                var resp = block()
+                if (resp.code() == 429) {
+                    val retryAfterSec = resp.headers()["Retry-After"]?.toLongOrNull() ?: 2L
+                    delay(retryAfterSec.coerceIn(1L, 3L) * 1000L)
+                    resp = block()
+                }
                 val body = resp.body()
                 if (resp.isSuccessful && body != null) {
                     NhentaiResult.Success(body)
                 } else {
                     mapHttpError(resp)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 NhentaiResult.Error(
                     message = e.localizedMessage ?: "Lỗi kết nối mạng",
@@ -159,6 +170,9 @@ object NhentaiRepository {
         val clean = SecretAuthManager.sanitizeTokenInput(rawToken)
         if (clean.isBlank()) {
             return@withContext NhentaiResult.Error("Vui lòng nhập Auth Token hợp lệ")
+        }
+        if (clean.any { it.code !in 0x21..0x7E }) {
+            return@withContext NhentaiResult.Error("Auth Token chứa ký tự không hợp lệ")
         }
 
         val schemes = if (clean.startsWith("nhk_")) {
@@ -180,7 +194,7 @@ object NhentaiRepository {
                         scheme = scheme,
                         username = user.username ?: user.slug
                     )
-                    syncBlacklistIdsInternal()
+                    runCatching { syncBlacklistIdsInternal() }
                     return@withContext attempt
                 }
                 is NhentaiResult.Error -> {
@@ -427,18 +441,25 @@ object NhentaiRepository {
         return list.filter { gallery ->
             if (gallery.blacklisted == true) return@filter false
             if (blocked.isEmpty()) return@filter true
-            gallery.tags.none { it.id in blocked } && gallery.tagIds.none { it in blocked }
+            @Suppress("USELESS_ELVIS")
+            val tags = gallery.tags ?: emptyList()
+            @Suppress("USELESS_ELVIS")
+            val tagIds = gallery.tagIds ?: emptyList()
+            tags.none { it.id in blocked } && tagIds.none { it in blocked }
         }
     }
+
+    private fun JsonObject.safeJsonArray(key: String): JsonArray? =
+        get(key)?.takeIf { it.isJsonArray }?.asJsonArray
 
     internal fun parseBlacklistTags(elem: JsonElement): List<NhentaiTagDto> {
         val array = when {
             elem.isJsonArray -> elem.asJsonArray
             elem.isJsonObject -> {
                 val obj = elem.asJsonObject
-                obj.getAsJsonArray("tags")
-                    ?: obj.getAsJsonArray("result")
-                    ?: obj.getAsJsonArray("data")
+                obj.safeJsonArray("tags")
+                    ?: obj.safeJsonArray("result")
+                    ?: obj.safeJsonArray("data")
             }
             else -> null
         } ?: return emptyList()
@@ -453,9 +474,9 @@ object NhentaiRepository {
             elem.isJsonArray -> elem.asJsonArray
             elem.isJsonObject -> {
                 val obj = elem.asJsonObject
-                obj.getAsJsonArray("ids")
-                    ?: obj.getAsJsonArray("tag_ids")
-                    ?: obj.getAsJsonArray("result")
+                obj.safeJsonArray("ids")
+                    ?: obj.safeJsonArray("tag_ids")
+                    ?: obj.safeJsonArray("result")
             }
             else -> null
         } ?: return emptySet()

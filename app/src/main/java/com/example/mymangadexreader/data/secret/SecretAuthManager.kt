@@ -129,7 +129,7 @@ object SecretAuthManager {
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -209,11 +209,12 @@ object SecretAuthManager {
 
     fun sanitizeTokenInput(raw: String): String {
         val trimmed = raw.trim()
-        return when {
-            trimmed.startsWith("Bearer ", ignoreCase = true) -> trimmed.substring(7).trim()
-            trimmed.startsWith("Key ", ignoreCase = true) -> trimmed.substring(4).trim()
+        val withoutPrefix = when {
+            trimmed.startsWith("Bearer ", ignoreCase = true) -> trimmed.substring(7)
+            trimmed.startsWith("Key ", ignoreCase = true) -> trimmed.substring(4)
             else -> trimmed
         }
+        return withoutPrefix.replace(Regex("[\\s\\p{Cntrl}]"), "")
     }
 
     fun getNhentaiToken(): String? = prefs?.getString(KEY_NH_ACCESS_TOKEN, null)?.takeIf { it.isNotBlank() }

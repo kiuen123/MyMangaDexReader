@@ -92,7 +92,11 @@ private fun launchSecretBiometricPrompt(
         builder.setNegativeButtonText("Dùng mật khẩu")
     }
 
-    prompt.authenticate(builder.build())
+    runCatching {
+        prompt.authenticate(builder.build())
+    }.onFailure { err ->
+        onError(err.localizedMessage ?: "Không thể mở xác thực sinh trắc học")
+    }
 }
 
 @Composable

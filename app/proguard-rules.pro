@@ -20,6 +20,7 @@
 -keep class com.example.mymangadexreader.data.BackupPayload { *; }
 -keep class com.example.mymangadexreader.data.SavedFilterPreset { *; }
 -keep class com.example.mymangadexreader.data.local.** { *; }
+-keep class com.example.mymangadexreader.data.secret.** { *; }
 
 # Room & Hilt
 -keep class * extends androidx.room.RoomDatabase
