@@ -4,8 +4,8 @@
 
 > **Ghi chú:** Toàn bộ dự án được viết và phát triển bởi AI.
 
-- **Phiên bản hiện tại:** `v0.1.0` (`versionCode = 10`)
-- **Tải bản cài đặt:** [GitHub Releases](https://github.com/kiuen123/MyMangaDexReader/releases/tag/v0.1.0)
+- **Phiên bản hiện tại:** `v0.1.1` (`versionCode = 11`)
+- **Tải bản cài đặt:** [GitHub Releases](https://github.com/kiuen123/MyMangaDexReader/releases/tag/v0.1.1)
 - **Yêu cầu hệ thống:** Android 8.0+ (`minSdk = 26`, `targetSdk = 36`)
 
 ---
