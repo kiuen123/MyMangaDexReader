@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.example.mymangadexreader.data.repository.TrackedMangaItem
 import com.example.mymangadexreader.ui.viewmodel.UpdatesSourceFilter
@@ -141,8 +142,59 @@ fun UpdatesScreen(
             }
 
             Box(modifier = Modifier.weight(1f)) {
-                when {
-                    uiState.isLoading && uiState.allItems.isEmpty() -> {
+                if (uiState.selectedFilter == UpdatesSourceFilter.FOLLOW_FEED) {
+                    when {
+                        uiState.isFeedLoading -> {
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        }
+                        uiState.feedError != null -> {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = uiState.feedError ?: "Lỗi không xác định",
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Button(onClick = { viewModel.loadFollowFeed() }) {
+                                    Text("Thử lại")
+                                }
+                            }
+                        }
+                        uiState.followFeedChapters.isEmpty() -> {
+                            Text(
+                                text = "Chưa có chương mới trong Follow Feed",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.Center).padding(24.dp)
+                            )
+                        }
+                        else -> {
+                            LazyColumn(
+                                contentPadding = PaddingValues(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(uiState.followFeedChapters, key = { it.id }) { chapter ->
+                                    FollowFeedChapterCard(
+                                        chapter = chapter,
+                                        onClick = {
+                                            val mangaId = chapter.relationships
+                                                .firstOrNull { it.type == "manga" }?.id
+                                            if (mangaId != null) {
+                                                onMangaClick(mangaId)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    when {
+                        uiState.isLoading && uiState.allItems.isEmpty() -> {
                         CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                     }
                     uiState.error != null && uiState.allItems.isEmpty() -> {
@@ -200,6 +252,7 @@ fun UpdatesScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -319,6 +372,68 @@ private fun TrackedMangaUpdateCard(
                             }
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FollowFeedChapterCard(
+    chapter: ChapterData,
+    onClick: () -> Unit
+) {
+    val uploader = chapter.getUploaderDisplay()
+    val date = chapter.attributes.publishAt?.take(10)
+    val lang = chapter.attributes.translatedLanguage?.uppercase() ?: ""
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = chapter.attributes.getDisplayTitle(),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (lang.isNotBlank()) {
+                    Text(
+                        text = lang,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (!uploader.isNullOrBlank()) {
+                    Text(
+                        text = "👤 $uploader",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                if (date != null) {
+                    Text(
+                        text = date,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

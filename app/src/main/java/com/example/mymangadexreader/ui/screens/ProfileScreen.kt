@@ -21,8 +21,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.mymangadexreader.data.DownloadManager
+import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.ui.viewmodel.ProfileViewModel
+import java.util.Locale
 
 @Composable
 fun ProfileTab(
@@ -32,6 +35,9 @@ fun ProfileTab(
     viewModel: ProfileViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val historyEntries by ReadingHistoryManager.entriesFlow.collectAsStateWithLifecycle()
+    val readChapterIds by ReadingHistoryManager.readChapterIdsFlow.collectAsStateWithLifecycle()
+    val downloadedChapters by DownloadManager.downloadedChaptersFlow.collectAsStateWithLifecycle()
     var showLogoutDialog by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -153,6 +159,40 @@ fun ProfileTab(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
+                    // Reading statistics card
+                    val offlineBytes = downloadedChapters.values.sumOf { it.totalBytes }
+                    val offlineSizeText = if (offlineBytes >= 1024 * 1024) {
+                        String.format(Locale.US, "%.1f MB", offlineBytes / (1024.0 * 1024.0))
+                    } else {
+                        "${offlineBytes / 1024} KB"
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                "Thống kê đọc",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                StatColumn(label = "Truyện đã mở", value = "${historyEntries.size}")
+                                StatColumn(label = "Chương đã đọc", value = "${readChapterIds.size}")
+                                StatColumn(
+                                    label = "Offline (${downloadedChapters.size})",
+                                    value = offlineSizeText
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
                     FilledTonalButton(
                         onClick = onSettingsClick,
                         modifier = Modifier.fillMaxWidth().height(50.dp),
@@ -227,6 +267,23 @@ private fun ProfileInfoRow(
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         }
+    }
+}
+
+@Composable
+private fun StatColumn(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

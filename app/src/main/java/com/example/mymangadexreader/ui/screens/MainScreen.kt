@@ -76,7 +76,7 @@ fun MainScreen(
                             Text(
                                 tab.title,
                                 fontWeight = if (selectedTab == index) FontWeight.SemiBold
-                                             else FontWeight.Normal
+                                else FontWeight.Normal
                             )
                         }
                     )

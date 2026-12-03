@@ -133,5 +133,39 @@ object ReadingHistoryManager {
     private fun saveToPrefs(entries: List<ReadingHistoryEntry>) {
         prefs.edit().putString(KEY_ENTRIES, gson.toJson(entries)).apply()
     }
+
+    fun getChapterPagesSnapshot(): Map<String, Int> = chapterPages.toMap()
+
+    fun restoreFromBackup(
+        entries: List<ReadingHistoryEntry>,
+        readChapterIds: Set<String>,
+        restoredChapterPages: Map<String, Int>
+    ) {
+        val mergedEntries = (entries + _entries.value)
+            .distinctBy { it.mangaId }
+            .take(MAX_ENTRIES)
+        _entries.value = mergedEntries
+
+        val mergedRead = _readChapterIds.value + readChapterIds
+        _readChapterIds.value = mergedRead
+
+        restoredChapterPages.forEach { (k, v) ->
+            if (!chapterPages.containsKey(k)) {
+                chapterPages[k] = v
+            }
+        }
+        while (chapterPages.size > MAX_CHAPTER_PAGES) {
+            val oldest = chapterPages.keys.firstOrNull() ?: break
+            chapterPages.remove(oldest)
+        }
+
+        if (::prefs.isInitialized) {
+            prefs.edit()
+                .putString(KEY_ENTRIES, gson.toJson(mergedEntries))
+                .putString(KEY_READ_CHAPTERS, gson.toJson(mergedRead.toList()))
+                .putString(KEY_CHAPTER_PAGES, gson.toJson(chapterPages))
+                .apply()
+        }
+    }
 }
 

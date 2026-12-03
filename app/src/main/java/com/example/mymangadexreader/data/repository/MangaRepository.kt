@@ -5,6 +5,7 @@ import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.api.MangaDetailResponse
 import com.example.mymangadexreader.data.api.RetrofitInstance
 import com.example.mymangadexreader.data.api.TokenManager
+import com.example.mymangadexreader.data.api.UpdateReadMarkersRequest
 import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.model.AtHomeResponse
 import com.example.mymangadexreader.data.model.ChapterListResponse
@@ -210,6 +211,21 @@ object MangaRepository {
             } else {
                 Result.Error("Error: ${response.code()} ${response.message()}")
             }
+        } catch (e: Exception) {
+            Result.Error(e.localizedMessage ?: "Network error")
+        }
+    }
+
+    suspend fun markChapterReadOnServer(mangaId: String, chapterId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!AppPreferences.syncReadingMarkers) return@withContext Result.Success(Unit)
+        ensureAuthenticated()
+        try {
+            val response = api.updateMangaReadMarkers(
+                mangaId = mangaId,
+                body = UpdateReadMarkersRequest(chapterIdsRead = listOf(chapterId))
+            )
+            if (response.isSuccessful) Result.Success(Unit)
+            else Result.Error("Error: ${response.code()}")
         } catch (e: Exception) {
             Result.Error(e.localizedMessage ?: "Network error")
         }

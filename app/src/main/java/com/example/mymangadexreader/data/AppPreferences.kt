@@ -17,6 +17,12 @@ object AppPreferences {
     private const val KEY_CONTENT_RATINGS = "content_ratings"
     private const val KEY_BG_UPDATES_ENABLED = "bg_updates_enabled"
     private const val KEY_BG_UPDATE_INTERVAL_HOURS = "bg_update_interval_hours"
+    private const val KEY_DOUBLE_PAGE_SPREAD = "double_page_spread"
+    private const val KEY_BLUE_LIGHT_FILTER = "blue_light_filter"
+    private const val KEY_READER_BRIGHTNESS = "reader_brightness"
+    private const val KEY_AUTO_SCROLL_SPEED = "auto_scroll_speed"
+    private const val KEY_AUTO_DELETE_OFFLINE = "auto_delete_offline"
+    private const val KEY_SYNC_READING_MARKERS = "sync_reading_markers"
 
     private lateinit var prefs: SharedPreferences
 
@@ -73,4 +79,28 @@ object AppPreferences {
     var backgroundUpdateIntervalHours: Long
         get() = if (::prefs.isInitialized) prefs.getLong(KEY_BG_UPDATE_INTERVAL_HOURS, 6L) else 6L
         set(value) { if (::prefs.isInitialized) prefs.edit().putLong(KEY_BG_UPDATE_INTERVAL_HOURS, value).apply() }
+
+    var doublePageSpread: Boolean
+        get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_DOUBLE_PAGE_SPREAD, false) else false
+        set(value) { if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_DOUBLE_PAGE_SPREAD, value).apply() }
+
+    var blueLightFilter: Boolean
+        get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_BLUE_LIGHT_FILTER, false) else false
+        set(value) { if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_BLUE_LIGHT_FILTER, value).apply() }
+
+    var readerBrightness: Float
+        get() = if (::prefs.isInitialized) prefs.getFloat(KEY_READER_BRIGHTNESS, -1f) else -1f
+        set(value) { if (::prefs.isInitialized) prefs.edit().putFloat(KEY_READER_BRIGHTNESS, value).apply() }
+
+    var autoScrollSpeed: Float
+        get() = if (::prefs.isInitialized) prefs.getFloat(KEY_AUTO_SCROLL_SPEED, 1.0f) else 1.0f
+        set(value) { if (::prefs.isInitialized) prefs.edit().putFloat(KEY_AUTO_SCROLL_SPEED, value).apply() }
+
+    var autoDeleteOfflineAfterRead: Boolean
+        get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_AUTO_DELETE_OFFLINE, false) else false
+        set(value) { if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_AUTO_DELETE_OFFLINE, value).apply() }
+
+    var syncReadingMarkers: Boolean
+        get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_SYNC_READING_MARKERS, true) else true
+        set(value) { if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_SYNC_READING_MARKERS, value).apply() }
 }

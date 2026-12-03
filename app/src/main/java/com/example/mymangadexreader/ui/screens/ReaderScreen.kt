@@ -14,13 +14,16 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
@@ -28,6 +31,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.*
@@ -65,7 +70,8 @@ import com.example.mymangadexreader.data.ChapterNavigationManager
 import com.example.mymangadexreader.ui.viewmodel.ReaderViewModel
 import com.example.mymangadexreader.ui.viewmodel.ReadingDirection
 import com.example.mymangadexreader.ui.viewmodel.ReadingMode
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
@@ -92,6 +98,24 @@ fun ReaderScreen(
         view.keepScreenOn = uiState.keepScreenOn
         onDispose {
             view.keepScreenOn = false
+        }
+    }
+
+    // Custom reader brightness
+    DisposableEffect(uiState.readerBrightness, context) {
+        val window = (context as? Activity)?.window
+        val originalBrightness = window?.attributes?.screenBrightness ?: -1f
+        if (window != null) {
+            val lp = window.attributes
+            lp.screenBrightness = uiState.readerBrightness
+            window.attributes = lp
+        }
+        onDispose {
+            if (window != null) {
+                val lp = window.attributes
+                lp.screenBrightness = originalBrightness
+                window.attributes = lp
+            }
         }
     }
 
@@ -161,14 +185,22 @@ fun ReaderScreen(
         ReaderSettingsBottomSheet(
             readingMode = uiState.readingMode,
             readingDirection = uiState.readingDirection,
+            doublePageSpread = uiState.doublePageSpread,
             dataSaver = uiState.dataSaver,
             keepScreenOn = uiState.keepScreenOn,
             volumeKeyNavigation = uiState.volumeKeyNavigation,
+            blueLightFilter = uiState.blueLightFilter,
+            readerBrightness = uiState.readerBrightness,
+            autoScrollSpeed = uiState.autoScrollSpeed,
             onToggleReadingMode = viewModel::toggleReadingMode,
             onToggleReadingDirection = viewModel::toggleReadingDirection,
+            onToggleDoublePageSpread = viewModel::toggleDoublePageSpread,
             onToggleDataSaver = viewModel::toggleDataSaver,
             onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
             onToggleVolumeKeyNav = viewModel::toggleVolumeKeyNavigation,
+            onToggleBlueLightFilter = viewModel::toggleBlueLightFilter,
+            onBrightnessChange = viewModel::setReaderBrightness,
+            onAutoScrollSpeedChange = viewModel::setAutoScrollSpeed,
             onDismiss = { showSettingsSheet = false }
         )
     }
@@ -215,6 +247,8 @@ fun ReaderScreen(
                     ScrollReadingMode(
                         pages = uiState.pages,
                         currentPage = uiState.currentPage,
+                        autoScrollEnabled = uiState.autoScrollEnabled,
+                        autoScrollSpeed = uiState.autoScrollSpeed,
                         hasNextChapter = uiState.hasNextChapter,
                         nextChapterTitle = uiState.nextChapterTitle,
                         onPageChange = { viewModel.setCurrentPage(it) },
@@ -228,11 +262,12 @@ fun ReaderScreen(
             }
 
             else -> {
-                key(uiState.chapterId) {
+                key(uiState.chapterId, uiState.doublePageSpread) {
                     PageReadingMode(
                         pages = uiState.pages,
                         currentPage = uiState.currentPage,
                         readingDirection = uiState.readingDirection,
+                        doublePageSpread = uiState.doublePageSpread,
                         hasNextChapter = uiState.hasNextChapter,
                         nextChapterTitle = uiState.nextChapterTitle,
                         onPageChange = { viewModel.setCurrentPage(it) },
@@ -244,6 +279,15 @@ fun ReaderScreen(
                     )
                 }
             }
+        }
+
+        // Warm blue-light filter overlay (non-touch-blocking)
+        if (uiState.blueLightFilter) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x2EFF9800))
+            )
         }
 
         // Top Overlay Bar
@@ -286,6 +330,20 @@ fun ReaderScreen(
                     }
                 },
                 actions = {
+                    if (uiState.readingMode == ReadingMode.SCROLL && uiState.pages.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.toggleAutoScroll() }) {
+                            Icon(
+                                imageVector = if (uiState.autoScrollEnabled)
+                                    Icons.Default.PauseCircle
+                                else
+                                    Icons.Default.PlayCircle,
+                                contentDescription = if (uiState.autoScrollEnabled)
+                                    "Dừng tự cuộn" else "Tự động cuộn",
+                                tint = if (uiState.autoScrollEnabled)
+                                    MaterialTheme.colorScheme.primary else Color.White
+                            )
+                        }
+                    }
                     IconButton(onClick = { viewModel.toggleReadingMode() }) {
                         Icon(
                             imageVector = if (uiState.readingMode == ReadingMode.SCROLL)
@@ -395,20 +453,29 @@ fun ReaderScreen(
 private fun ReaderSettingsBottomSheet(
     readingMode: ReadingMode,
     readingDirection: ReadingDirection,
+    doublePageSpread: Boolean,
     dataSaver: Boolean,
     keepScreenOn: Boolean,
     volumeKeyNavigation: Boolean,
+    blueLightFilter: Boolean,
+    readerBrightness: Float,
+    autoScrollSpeed: Float,
     onToggleReadingMode: () -> Unit,
     onToggleReadingDirection: () -> Unit,
+    onToggleDoublePageSpread: () -> Unit,
     onToggleDataSaver: () -> Unit,
     onToggleKeepScreenOn: () -> Unit,
     onToggleVolumeKeyNav: () -> Unit,
+    onToggleBlueLightFilter: () -> Unit,
+    onBrightnessChange: (Float) -> Unit,
+    onAutoScrollSpeedChange: (Float) -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -458,7 +525,59 @@ private fun ReaderSettingsBottomSheet(
                         Text(if (readingDirection == ReadingDirection.LTR) "Trái → Phải" else "Phải → Trái")
                     }
                 }
+
+                ReaderSettingSwitchRow(
+                    title = "Đọc 2 trang cạnh nhau",
+                    subtitle = "Hiển thị 2 trang cùng lúc trên màn hình rộng/tablet",
+                    checked = doublePageSpread,
+                    onCheckedChange = { onToggleDoublePageSpread() }
+                )
+            } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Tốc độ tự cuộn", fontWeight = FontWeight.Medium)
+                        Text(
+                            "${String.format(java.util.Locale.US, "%.1f", autoScrollSpeed)}x",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = autoScrollSpeed,
+                        onValueChange = onAutoScrollSpeedChange,
+                        valueRange = 0.5f..3.0f
+                    )
+                }
             }
+
+            // Custom brightness
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Độ sáng màn hình", fontWeight = FontWeight.Medium)
+                    TextButton(onClick = { onBrightnessChange(-1f) }) {
+                        Text(if (readerBrightness < 0f) "Theo hệ thống" else "Đặt lại mặc định")
+                    }
+                }
+                Slider(
+                    value = if (readerBrightness < 0f) 0.5f else readerBrightness,
+                    onValueChange = onBrightnessChange,
+                    valueRange = 0.05f..1.0f
+                )
+            }
+
+            ReaderSettingSwitchRow(
+                title = "Bộ lọc ánh sáng xanh",
+                subtitle = "Phủ lớp màu ấm giúp dịu mắt khi đọc ban đêm",
+                checked = blueLightFilter,
+                onCheckedChange = { onToggleBlueLightFilter() }
+            )
 
             ReaderSettingSwitchRow(
                 title = "Tiết kiệm dữ liệu (Data Saver)",
@@ -516,6 +635,8 @@ private fun ReaderSettingSwitchRow(
 private fun ScrollReadingMode(
     pages: List<String>,
     currentPage: Int,
+    autoScrollEnabled: Boolean,
+    autoScrollSpeed: Float,
     hasNextChapter: Boolean,
     nextChapterTitle: String,
     onPageChange: (Int) -> Unit,
@@ -532,10 +653,17 @@ private fun ScrollReadingMode(
         }
     }
 
-    // Sync Slider / Volume key -> LazyColumn
     LaunchedEffect(currentPage) {
         if (listState.firstVisibleItemIndex != currentPage && currentPage in pages.indices) {
             listState.scrollToItem(currentPage)
+        }
+    }
+
+    LaunchedEffect(autoScrollEnabled, autoScrollSpeed) {
+        if (!autoScrollEnabled) return@LaunchedEffect
+        while (isActive) {
+            listState.scrollBy(3.5f * autoScrollSpeed)
+            delay(16L)
         }
     }
 
@@ -559,35 +687,39 @@ private fun ScrollReadingMode(
     }
 }
 
-// ─── Mode 2: Swipe page-by-page với hiệu ứng slide + fade ────────────────────
+// ─── Mode 2: Swipe page-by-page (Single or Double-Page Spread) ────────────────
 @Composable
 private fun PageReadingMode(
     pages: List<String>,
     currentPage: Int,
     readingDirection: ReadingDirection,
+    doublePageSpread: Boolean,
     hasNextChapter: Boolean,
     nextChapterTitle: String,
     onPageChange: (Int) -> Unit,
     onToggleControls: () -> Unit,
     onNextChapter: () -> Unit
 ) {
-    val totalPageCount = if (hasNextChapter) pages.size + 1 else pages.size
+    val spreadCount = if (doublePageSpread) (pages.size + 1) / 2 else pages.size
+    val totalPageCount = if (hasNextChapter) spreadCount + 1 else spreadCount
+    val initialSpreadIdx = if (doublePageSpread) currentPage / 2 else currentPage
+
     val pagerState = rememberPagerState(
-        initialPage = currentPage,
+        initialPage = initialSpreadIdx.coerceIn(0, (totalPageCount - 1).coerceAtLeast(0)),
         pageCount = { totalPageCount }
     )
 
-    // Sync pager -> ViewModel
     LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage < pages.size) {
-            onPageChange(pagerState.currentPage)
+        if (pagerState.currentPage < spreadCount) {
+            val mappedPage = if (doublePageSpread) pagerState.currentPage * 2 else pagerState.currentPage
+            onPageChange(mappedPage.coerceAtMost((pages.size - 1).coerceAtLeast(0)))
         }
     }
 
-    // Sync ViewModel (slider / volume keys) -> pager
-    LaunchedEffect(currentPage) {
-        if (pagerState.currentPage != currentPage && currentPage < pages.size) {
-            pagerState.animateScrollToPage(currentPage)
+    LaunchedEffect(currentPage, doublePageSpread) {
+        val targetSpread = if (doublePageSpread) currentPage / 2 else currentPage
+        if (pagerState.currentPage != targetSpread && targetSpread < spreadCount) {
+            pagerState.animateScrollToPage(targetSpread)
         }
     }
 
@@ -597,8 +729,8 @@ private fun PageReadingMode(
         pageSpacing = 16.dp,
         beyondViewportPageCount = 1,
         reverseLayout = readingDirection == ReadingDirection.RTL
-    ) { pageIdx ->
-        val pageOffset = (pagerState.currentPage - pageIdx) +
+    ) { spreadIdx ->
+        val pageOffset = (pagerState.currentPage - spreadIdx) +
             pagerState.currentPageOffsetFraction
         val scale = 1f - (pageOffset.absoluteValue * 0.12f).coerceIn(0f, 0.12f)
         val alpha = 1f - (pageOffset.absoluteValue * 0.4f).coerceIn(0f, 0.4f)
@@ -609,13 +741,65 @@ private fun PageReadingMode(
                 .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha },
             contentAlignment = Alignment.Center
         ) {
-            if (pageIdx < pages.size) {
-                PageImage(
-                    url = pages[pageIdx],
-                    pageNumber = pageIdx + 1,
-                    fillHeight = true,
-                    onTap = onToggleControls
-                )
+            if (spreadIdx < spreadCount) {
+                if (doublePageSpread) {
+                    val firstIdx = spreadIdx * 2
+                    val secondIdx = firstIdx + 1
+                    val firstUrl = pages[firstIdx]
+                    val secondUrl = pages.getOrNull(secondIdx)
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (readingDirection == ReadingDirection.RTL) {
+                            if (secondUrl != null) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    PageImage(
+                                        url = secondUrl,
+                                        pageNumber = secondIdx + 1,
+                                        fillHeight = true,
+                                        onTap = onToggleControls
+                                    )
+                                }
+                            }
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                PageImage(
+                                    url = firstUrl,
+                                    pageNumber = firstIdx + 1,
+                                    fillHeight = true,
+                                    onTap = onToggleControls
+                                )
+                            }
+                        } else {
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                PageImage(
+                                    url = firstUrl,
+                                    pageNumber = firstIdx + 1,
+                                    fillHeight = true,
+                                    onTap = onToggleControls
+                                )
+                            }
+                            if (secondUrl != null) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    PageImage(
+                                        url = secondUrl,
+                                        pageNumber = secondIdx + 1,
+                                        fillHeight = true,
+                                        onTap = onToggleControls
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    PageImage(
+                        url = pages[spreadIdx],
+                        pageNumber = spreadIdx + 1,
+                        fillHeight = true,
+                        onTap = onToggleControls
+                    )
+                }
             } else {
                 ChapterEndPage(
                     nextChapterTitle = nextChapterTitle,

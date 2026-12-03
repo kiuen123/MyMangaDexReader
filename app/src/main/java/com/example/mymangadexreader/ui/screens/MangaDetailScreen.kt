@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -274,6 +275,8 @@ private fun MangaDetailContent(
     val context = LocalContext.current
     val downloadedMap by DownloadManager.downloadedChaptersFlow.collectAsStateWithLifecycle()
     val downloadingIds by DownloadManager.downloadingIdsFlow.collectAsStateWithLifecycle()
+    var isMultiSelectMode by remember { mutableStateOf(false) }
+    var selectedForDownload by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val coverRel = manga.relationships.firstOrNull { it.type == "cover_art" }
     val coverUrl = coverRel?.attributes?.fileName?.let { buildCoverUrl(manga.id, it, 512) }
@@ -405,7 +408,8 @@ private fun MangaDetailContent(
                             list = navChapters.map { c ->
                                 ChapterNavigationManager.ChapterInfo(c.id, c.attributes.getDisplayTitle())
                             },
-                            clickedChapterId = chapter.id
+                            clickedChapterId = chapter.id,
+                            mangaId = manga.id
                         )
                         onChapterClick(chapter.id, chapter.attributes.getDisplayTitle())
                     }
@@ -437,6 +441,22 @@ private fun MangaDetailContent(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (filteredChapters.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                isMultiSelectMode = !isMultiSelectMode
+                                if (!isMultiSelectMode) selectedForDownload = emptySet()
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Checklist,
+                                contentDescription = "Chọn nhiều chương để tải",
+                                tint = if (isMultiSelectMode) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     // Sort order toggle button
                     IconButton(onClick = onToggleSort, modifier = Modifier.size(34.dp)) {
                         Icon(
@@ -458,6 +478,54 @@ private fun MangaDetailContent(
                 }
             }
             HorizontalDivider()
+            if (isMultiSelectMode && filteredChapters.isNotEmpty()) {
+                val unreadNotDownloaded = filteredChapters.filter {
+                    it.id !in readChapterIds && it.id !in downloadedMap && it.id !in downloadingIds
+                }
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = {
+                                    selectedForDownload = unreadNotDownloaded.map { it.id }.toSet()
+                                }
+                            ) {
+                                Text("Chưa đọc (${unreadNotDownloaded.size})", style = MaterialTheme.typography.labelMedium)
+                            }
+                            TextButton(onClick = { selectedForDownload = emptySet() }) {
+                                Text("Bỏ chọn", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                val targets = filteredChapters.filter { it.id in selectedForDownload }
+                                targets.forEach { ch ->
+                                    ChapterDownloadWorker.enqueue(
+                                        context = context,
+                                        chapterId = ch.id,
+                                        chapterTitle = ch.attributes.getDisplayTitle(),
+                                        mangaId = manga.id,
+                                        mangaTitle = manga.attributes.getTitle(),
+                                        dataSaver = AppPreferences.dataSaver
+                                    )
+                                }
+                                selectedForDownload = emptySet()
+                                isMultiSelectMode = false
+                            },
+                            enabled = selectedForDownload.isNotEmpty(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text("Tải (${selectedForDownload.size})", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
         }
 
         // Loading chapters
@@ -554,11 +622,14 @@ private fun MangaDetailContent(
             }
 
             items(filteredChapters, key = { it.id }) { chapter ->
+                val isSelected = chapter.id in selectedForDownload
                 ChapterItem(
                     chapter = chapter,
                     isRead = chapter.id in readChapterIds,
                     isDownloaded = chapter.id in downloadedMap,
                     isDownloading = chapter.id in downloadingIds,
+                    isSelectionMode = isMultiSelectMode,
+                    isSelected = isSelected,
                     onDownloadClick = {
                         if (chapter.id in downloadedMap) {
                             DownloadManager.deleteChapter(chapter.id)
@@ -574,11 +645,20 @@ private fun MangaDetailContent(
                         }
                     },
                     onClick = {
+                        if (isMultiSelectMode) {
+                            selectedForDownload = if (isSelected) {
+                                selectedForDownload - chapter.id
+                            } else {
+                                selectedForDownload + chapter.id
+                            }
+                            return@ChapterItem
+                        }
                         ChapterNavigationManager.setChapterList(
                             list = navChapters.map { c ->
                                 ChapterNavigationManager.ChapterInfo(c.id, c.attributes.getDisplayTitle())
                             },
-                            clickedChapterId = chapter.id
+                            clickedChapterId = chapter.id,
+                            mangaId = manga.id
                         )
                         ReadingHistoryManager.saveEntry(
                             ReadingHistoryEntry(
@@ -770,6 +850,8 @@ private fun ChapterItem(
     isRead: Boolean,
     isDownloaded: Boolean,
     isDownloading: Boolean,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
     onDownloadClick: () -> Unit,
     onClick: () -> Unit
 ) {
@@ -845,27 +927,34 @@ private fun ChapterItem(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            IconButton(
-                onClick = onDownloadClick,
-                modifier = Modifier.size(36.dp)
-            ) {
-                when {
-                    isDownloading -> CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                    isDownloaded -> Icon(
-                        imageVector = Icons.Default.DownloadDone,
-                        contentDescription = "Đã tải (nhấn để xóa)",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    else -> Icon(
-                        imageVector = Icons.Default.Download,
-                        contentDescription = "Tải xuống đọc offline",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
+            if (isSelectionMode) {
+                Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = { onClick() }
+                )
+            } else {
+                IconButton(
+                    onClick = onDownloadClick,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    when {
+                        isDownloading -> CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        isDownloaded -> Icon(
+                            imageVector = Icons.Default.DownloadDone,
+                            contentDescription = "Đã tải (nhấn để xóa)",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        else -> Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = "Tải xuống đọc offline",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }

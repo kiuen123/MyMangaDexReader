@@ -29,6 +29,11 @@ data class ReaderUiState(
     val dataSaver: Boolean = AppPreferences.dataSaver,
     val keepScreenOn: Boolean = AppPreferences.keepScreenOn,
     val volumeKeyNavigation: Boolean = AppPreferences.volumeKeyNavigation,
+    val doublePageSpread: Boolean = AppPreferences.doublePageSpread,
+    val blueLightFilter: Boolean = AppPreferences.blueLightFilter,
+    val readerBrightness: Float = AppPreferences.readerBrightness,
+    val autoScrollEnabled: Boolean = false,
+    val autoScrollSpeed: Float = AppPreferences.autoScrollSpeed,
     val showControls: Boolean = true,
     val isOffline: Boolean = false,
     val hasNextChapter: Boolean = false,
@@ -50,8 +55,10 @@ class ReaderViewModel : ViewModel() {
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
     private var cachedAtHome: AtHomeResponse? = null
+    private var completedOfflineChapterId: String? = null
 
     fun loadChapter(chapterId: String, chapterTitle: String) {
+        cleanupCompletedOfflineChapterIfNeeded(nextChapterId = chapterId)
         val prevState = _uiState.value
         ChapterNavigationManager.setCurrentChapter(chapterId)
         val next = ChapterNavigationManager.nextChapter
@@ -67,6 +74,11 @@ class ReaderViewModel : ViewModel() {
             dataSaver = prevState.dataSaver,
             keepScreenOn = prevState.keepScreenOn,
             volumeKeyNavigation = prevState.volumeKeyNavigation,
+            doublePageSpread = prevState.doublePageSpread,
+            blueLightFilter = prevState.blueLightFilter,
+            readerBrightness = prevState.readerBrightness,
+            autoScrollEnabled = false,
+            autoScrollSpeed = prevState.autoScrollSpeed,
             showControls = true,
             hasNextChapter = next != null,
             nextChapterTitle = next?.title ?: "",
@@ -74,6 +86,10 @@ class ReaderViewModel : ViewModel() {
         )
 
         viewModelScope.launch {
+            ChapterNavigationManager.currentMangaId?.let { mangaId ->
+                launch { MangaRepository.markChapterReadOnServer(mangaId, chapterId) }
+            }
+
             val offlinePages = DownloadManager.getOfflinePageUris(chapterId)
             if (offlinePages != null) {
                 val savedPage = ReadingHistoryManager.getSavedPage(chapterId)
@@ -85,6 +101,7 @@ class ReaderViewModel : ViewModel() {
                     isOffline = true
                 )
                 ReadingHistoryManager.updateProgress(chapterId, savedPage, offlinePages.size)
+                checkLastPageOffline(chapterId, savedPage, offlinePages.size, true)
                 return@launch
             }
 
@@ -114,6 +131,30 @@ class ReaderViewModel : ViewModel() {
         }
     }
 
+    private fun checkLastPageOffline(
+        chapterId: String,
+        currentPage: Int,
+        totalPages: Int,
+        isOffline: Boolean
+    ) {
+        if (isOffline && totalPages > 0 && currentPage >= totalPages - 1) {
+            completedOfflineChapterId = chapterId
+        }
+    }
+
+    private fun cleanupCompletedOfflineChapterIfNeeded(nextChapterId: String? = null) {
+        val finishedId = completedOfflineChapterId ?: return
+        if (finishedId != nextChapterId && AppPreferences.autoDeleteOfflineAfterRead) {
+            DownloadManager.deleteChapter(finishedId)
+        }
+        completedOfflineChapterId = null
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        cleanupCompletedOfflineChapterIfNeeded()
+    }
+
     private fun buildPageUrls(atHome: AtHomeResponse, useDataSaver: Boolean): List<String> {
         val files = if (useDataSaver && atHome.chapter.dataSaver.isNotEmpty()) {
             atHome.chapter.dataSaver
@@ -127,16 +168,18 @@ class ReaderViewModel : ViewModel() {
     }
 
     fun setCurrentPage(page: Int) {
-        val maxIdx = (_uiState.value.pages.size - 1).coerceAtLeast(0)
+        val state = _uiState.value
+        val maxIdx = (state.pages.size - 1).coerceAtLeast(0)
         val clamped = page.coerceIn(0, maxIdx)
-        if (_uiState.value.currentPage != clamped) {
-            _uiState.value = _uiState.value.copy(currentPage = clamped)
+        if (state.currentPage != clamped) {
+            _uiState.value = state.copy(currentPage = clamped)
             ReadingHistoryManager.updateProgress(
-                _uiState.value.chapterId,
+                state.chapterId,
                 clamped,
-                _uiState.value.pages.size
+                state.pages.size
             )
         }
+        checkLastPageOffline(state.chapterId, clamped, state.pages.size, state.isOffline)
     }
 
     fun toggleControls() {
@@ -146,7 +189,10 @@ class ReaderViewModel : ViewModel() {
     fun toggleReadingMode() {
         val newMode = if (_uiState.value.readingMode == ReadingMode.SCROLL)
             ReadingMode.PAGE else ReadingMode.SCROLL
-        _uiState.value = _uiState.value.copy(readingMode = newMode)
+        _uiState.value = _uiState.value.copy(
+            readingMode = newMode,
+            autoScrollEnabled = false
+        )
         AppPreferences.readingMode = newMode.name
     }
 
@@ -155,6 +201,34 @@ class ReaderViewModel : ViewModel() {
             ReadingDirection.RTL else ReadingDirection.LTR
         _uiState.value = _uiState.value.copy(readingDirection = newDir)
         AppPreferences.readingDirection = newDir.name
+    }
+
+    fun toggleDoublePageSpread() {
+        val newValue = !_uiState.value.doublePageSpread
+        AppPreferences.doublePageSpread = newValue
+        _uiState.value = _uiState.value.copy(doublePageSpread = newValue)
+    }
+
+    fun toggleBlueLightFilter() {
+        val newValue = !_uiState.value.blueLightFilter
+        AppPreferences.blueLightFilter = newValue
+        _uiState.value = _uiState.value.copy(blueLightFilter = newValue)
+    }
+
+    fun setReaderBrightness(value: Float) {
+        val clamped = if (value < 0f) -1f else value.coerceIn(0.05f, 1.0f)
+        AppPreferences.readerBrightness = clamped
+        _uiState.value = _uiState.value.copy(readerBrightness = clamped)
+    }
+
+    fun toggleAutoScroll() {
+        _uiState.value = _uiState.value.copy(autoScrollEnabled = !_uiState.value.autoScrollEnabled)
+    }
+
+    fun setAutoScrollSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 3.0f)
+        AppPreferences.autoScrollSpeed = clamped
+        _uiState.value = _uiState.value.copy(autoScrollSpeed = clamped)
     }
 
     fun toggleDataSaver() {
@@ -181,15 +255,17 @@ class ReaderViewModel : ViewModel() {
 
     fun goToNextPage() {
         val state = _uiState.value
+        val step = if (state.readingMode == ReadingMode.PAGE && state.doublePageSpread) 2 else 1
         if (state.currentPage < state.pages.size - 1) {
-            setCurrentPage(state.currentPage + 1)
+            setCurrentPage((state.currentPage + step).coerceAtMost(state.pages.size - 1))
         }
     }
 
     fun goToPrevPage() {
         val state = _uiState.value
+        val step = if (state.readingMode == ReadingMode.PAGE && state.doublePageSpread) 2 else 1
         if (state.currentPage > 0) {
-            setCurrentPage(state.currentPage - 1)
+            setCurrentPage((state.currentPage - step).coerceAtLeast(0))
         }
     }
 }

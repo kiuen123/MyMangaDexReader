@@ -1,6 +1,8 @@
 package com.example.mymangadexreader.ui.screens
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -8,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Language
@@ -25,6 +28,7 @@ import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.AppThemeMode
+import com.example.mymangadexreader.data.BackupManager
 import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
 import com.example.mymangadexreader.ui.theme.ThemePreference
@@ -50,15 +54,47 @@ fun SettingsScreen(
     var selectedRatings by remember { mutableStateOf(AppPreferences.contentRatings) }
     var bgUpdatesEnabled by remember { mutableStateOf(AppPreferences.backgroundUpdatesEnabled) }
     var bgIntervalHours by remember { mutableLongStateOf(AppPreferences.backgroundUpdateIntervalHours) }
+    var autoDeleteOffline by remember { mutableStateOf(AppPreferences.autoDeleteOfflineAfterRead) }
+    var syncReadingMarkers by remember { mutableStateOf(AppPreferences.syncReadingMarkers) }
     var cacheSizeBytes by remember { mutableLongStateOf(getCoilCacheSizeBytes(context)) }
-    var showClearedSnackbar by remember { mutableStateOf(false) }
+    var snackbarMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(showClearedSnackbar) {
-        if (showClearedSnackbar) {
-            snackbarHostState.showSnackbar("Đã xóa bộ nhớ đệm ảnh")
-            showClearedSnackbar = false
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val res = BackupManager.exportToUri(context, uri)
+            snackbarMessage = if (res.isSuccess) "Đã xuất sao lưu thành công"
+            else "Xuất sao lưu thất bại: ${res.exceptionOrNull()?.localizedMessage}"
         }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val res = BackupManager.importFromUri(context, uri)
+            snackbarMessage = if (res.isSuccess) {
+                readingMode = AppPreferences.readingMode
+                readingDirection = AppPreferences.readingDirection
+                dataSaver = AppPreferences.dataSaver
+                volumeKeyNav = AppPreferences.volumeKeyNavigation
+                keepScreenOn = AppPreferences.keepScreenOn
+                selectedRatings = AppPreferences.contentRatings
+                autoDeleteOffline = AppPreferences.autoDeleteOfflineAfterRead
+                syncReadingMarkers = AppPreferences.syncReadingMarkers
+                "Đã khôi phục ${res.getOrNull() ?: 0} mục lịch sử & cài đặt"
+            } else {
+                "Khôi phục thất bại: ${res.exceptionOrNull()?.localizedMessage}"
+            }
+        }
+    }
+
+    LaunchedEffect(snackbarMessage) {
+        val msg = snackbarMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        snackbarMessage = null
     }
 
     if (showLangPicker) {
@@ -234,6 +270,15 @@ fun SettingsScreen(
                         AppPreferences.keepScreenOn = it
                     }
                 )
+                SettingsSwitchRow(
+                    title = "Đồng bộ đã đọc lên MangaDex",
+                    subtitle = "Tự động đánh dấu chương đã đọc trên tài khoản",
+                    checked = syncReadingMarkers,
+                    onCheckedChange = {
+                        syncReadingMarkers = it
+                        AppPreferences.syncReadingMarkers = it
+                    }
+                )
             }
 
             // ── Thông báo nền ──
@@ -293,6 +338,18 @@ fun SettingsScreen(
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
+                SettingsSwitchRow(
+                    title = "Tự động xóa chương offline khi đọc xong",
+                    subtitle = "Xóa file tải về sau khi đọc tới trang cuối và thoát",
+                    checked = autoDeleteOffline,
+                    onCheckedChange = {
+                        autoDeleteOffline = it
+                        AppPreferences.autoDeleteOfflineAfterRead = it
+                    }
+                )
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -311,12 +368,39 @@ fun SettingsScreen(
                             context.imageLoader.memoryCache?.clear()
                             context.imageLoader.diskCache?.clear()
                             cacheSizeBytes = getCoilCacheSizeBytes(context)
-                            showClearedSnackbar = true
+                            snackbarMessage = "Đã xóa bộ nhớ đệm ảnh"
                         }
                     ) {
                         Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Xóa cache")
+                    }
+                }
+            }
+
+            // ── Sao lưu & Khôi phục ──
+            SettingsSectionCard(title = "Sao lưu & Khôi phục (JSON)", icon = Icons.Default.Backup) {
+                Text(
+                    "Xuất hoặc nhập lịch sử đọc, danh sách chương đã đọc và toàn bộ cài đặt.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { exportLauncher.launch("mangadex_backup.json") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Xuất JSON")
+                    }
+                    Button(
+                        onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Nhập JSON")
                     }
                 }
             }

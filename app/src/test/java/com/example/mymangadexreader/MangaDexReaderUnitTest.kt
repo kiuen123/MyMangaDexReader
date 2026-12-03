@@ -1,5 +1,6 @@
 package com.example.mymangadexreader
 
+import com.example.mymangadexreader.data.BackupManager
 import com.example.mymangadexreader.data.UpdateNotificationManager
 import com.example.mymangadexreader.data.api.MangaDexApiService
 import com.example.mymangadexreader.data.model.MangaAttributes
@@ -348,5 +349,31 @@ class MangaDexReaderUnitTest {
         assertEquals(true, updated.keepScreenOn)
         assertEquals(false, updated.volumeKeyNavigation)
         assertEquals(false, updated.showControls)
+
+        assertEquals(false, updated.doublePageSpread)
+        assertEquals(false, updated.blueLightFilter)
+        assertEquals(false, updated.autoScrollEnabled)
+
+        vm.toggleDoublePageSpread()
+        vm.toggleBlueLightFilter()
+        vm.toggleAutoScroll()
+        vm.setAutoScrollSpeed(2.0f)
+        vm.setReaderBrightness(0.8f)
+
+        val advanced = vm.uiState.value
+        assertEquals(true, advanced.doublePageSpread)
+        assertEquals(true, advanced.blueLightFilter)
+        assertEquals(true, advanced.autoScrollEnabled)
+        assertEquals(2.0f, advanced.autoScrollSpeed, 0.001f)
+        assertEquals(0.8f, advanced.readerBrightness, 0.001f)
+    }
+
+    @Test
+    fun backupManager_exportAndImportJsonRoundTrip() {
+        val json = BackupManager.exportToJson()
+        assertTrue(json.contains("\"version\": 1"))
+        assertTrue(json.contains("\"historyEntries\""))
+        val res = BackupManager.importFromJson(json)
+        assertTrue(res.isSuccess)
     }
 }

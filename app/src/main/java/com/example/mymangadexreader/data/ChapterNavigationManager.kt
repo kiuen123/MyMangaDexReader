@@ -6,11 +6,14 @@ object ChapterNavigationManager {
 
     private var chapters: List<ChapterInfo> = emptyList()
     private var currentIndex: Int = -1
+    var currentMangaId: String? = null
+        private set
 
     /** Gọi từ MangaDetailScreen khi click vào chương */
-    fun setChapterList(list: List<ChapterInfo>, clickedChapterId: String) {
+    fun setChapterList(list: List<ChapterInfo>, clickedChapterId: String, mangaId: String? = null) {
         chapters = list
         currentIndex = list.indexOfFirst { it.id == clickedChapterId }
+        currentMangaId = mangaId
     }
 
     /** Cập nhật index khi ReaderScreen tải một chương (để sync khi navigate) */
@@ -24,4 +27,3 @@ object ChapterNavigationManager {
     val hasNext: Boolean get() = currentIndex in 0 until chapters.size - 1
     val hasPrev: Boolean get() = currentIndex > 0
 }
-

@@ -178,7 +178,17 @@ interface MangaDexApiService {
         @Path("mangaId") mangaId: String,
         @Path("listId") listId: String
     ): Response<SimpleResponse>
+
+    @POST("manga/{id}/read")
+    suspend fun updateMangaReadMarkers(
+        @Path("id") mangaId: String,
+        @Body body: UpdateReadMarkersRequest
+    ): Response<SimpleResponse>
 }
+
+data class UpdateReadMarkersRequest(
+    val chapterIdsRead: List<String>
+)
 
 data class MangaDetailResponse(
     val result: String,

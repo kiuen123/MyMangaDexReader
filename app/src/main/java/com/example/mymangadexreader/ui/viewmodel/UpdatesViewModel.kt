@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mymangadexreader.data.UpdateNotificationManager
+import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
 import com.example.mymangadexreader.data.repository.TrackedMangaItem
@@ -15,26 +16,32 @@ import kotlinx.coroutines.launch
 enum class UpdatesSourceFilter(val displayName: String) {
     ALL("Tất cả"),
     LIBRARY("Thư viện"),
-    MDLIST("MDList")
+    MDLIST("MDList"),
+    FOLLOW_FEED("Follow Feed")
 }
 
 data class UpdatesUiState(
     val allItems: List<TrackedMangaItem> = emptyList(),
+    val followFeedChapters: List<ChapterData> = emptyList(),
     val selectedFilter: UpdatesSourceFilter = UpdatesSourceFilter.ALL,
     val isLoading: Boolean = false,
-    val error: String? = null
+    val isFeedLoading: Boolean = false,
+    val error: String? = null,
+    val feedError: String? = null
 ) {
     val filteredItems: List<TrackedMangaItem>
         get() = when (selectedFilter) {
             UpdatesSourceFilter.ALL -> allItems
             UpdatesSourceFilter.LIBRARY -> allItems.filter { it.inLibrary }
             UpdatesSourceFilter.MDLIST -> allItems.filter { it.inMdList }
+            UpdatesSourceFilter.FOLLOW_FEED -> emptyList()
         }
 
     fun countFor(filter: UpdatesSourceFilter): Int = when (filter) {
         UpdatesSourceFilter.ALL -> allItems.size
         UpdatesSourceFilter.LIBRARY -> allItems.count { it.inLibrary }
         UpdatesSourceFilter.MDLIST -> allItems.count { it.inMdList }
+        UpdatesSourceFilter.FOLLOW_FEED -> followFeedChapters.size
     }
 }
 
@@ -50,6 +57,10 @@ class UpdatesViewModel : ViewModel() {
     }
 
     fun loadUpdates(context: Context? = null) {
+        if (_uiState.value.selectedFilter == UpdatesSourceFilter.FOLLOW_FEED) {
+            loadFollowFeed()
+            return
+        }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             when (val result = MangaRepository.getTrackedMangaUpdates()) {
@@ -75,8 +86,33 @@ class UpdatesViewModel : ViewModel() {
         }
     }
 
+    fun loadFollowFeed() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isFeedLoading = true, feedError = null)
+            when (val result = MangaRepository.getFollowedMangaFeed()) {
+                is Result.Success -> {
+                    _uiState.value = _uiState.value.copy(
+                        followFeedChapters = result.data.data,
+                        isFeedLoading = false,
+                        feedError = null
+                    )
+                }
+                is Result.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isFeedLoading = false,
+                        feedError = result.message
+                    )
+                }
+                else -> {}
+            }
+        }
+    }
+
     fun selectFilter(filter: UpdatesSourceFilter) {
         _uiState.value = _uiState.value.copy(selectedFilter = filter)
+        if (filter == UpdatesSourceFilter.FOLLOW_FEED && _uiState.value.followFeedChapters.isEmpty()) {
+            loadFollowFeed()
+        }
     }
 
     fun markMangaAsRead(mangaId: String) {
