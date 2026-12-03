@@ -42,6 +42,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
             buildConfigField("String", "MANGADEX_CLIENT_ID", "\"\"")
             buildConfigField("String", "MANGADEX_CLIENT_SECRET", "\"\"")
             proguardFiles(
