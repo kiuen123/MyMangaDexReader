@@ -5,7 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.ChapterNavigationManager
 import com.example.mymangadexreader.data.DownloadManager
+import com.example.mymangadexreader.data.MangaReaderSettingsManager
+import com.example.mymangadexreader.data.PreloadedChapterCache
 import com.example.mymangadexreader.data.ReadingHistoryManager
+import com.example.mymangadexreader.data.ReadingStatsManager
+import com.example.mymangadexreader.data.local.MangaReaderSettingsEntity
 import com.example.mymangadexreader.data.model.AtHomeResponse
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
@@ -30,6 +34,9 @@ data class ReaderUiState(
     val keepScreenOn: Boolean = AppPreferences.keepScreenOn,
     val volumeKeyNavigation: Boolean = AppPreferences.volumeKeyNavigation,
     val doublePageSpread: Boolean = AppPreferences.doublePageSpread,
+    val autoCropBorders: Boolean = AppPreferences.autoCropBorders,
+    val perMangaSettingsEnabled: Boolean = false,
+    val hasMangaId: Boolean = false,
     val blueLightFilter: Boolean = AppPreferences.blueLightFilter,
     val readerBrightness: Float = AppPreferences.readerBrightness,
     val autoScrollEnabled: Boolean = false,
@@ -38,7 +45,10 @@ data class ReaderUiState(
     val isOffline: Boolean = false,
     val hasNextChapter: Boolean = false,
     val nextChapterTitle: String = "",
-    val hasPrevChapter: Boolean = false
+    val hasPrevChapter: Boolean = false,
+    val nextChapterPreloadUrls: List<String> = emptyList(),
+    val commentThreadId: Int? = null,
+    val commentRepliesCount: Int = 0
 )
 
 private inline fun <reified T : Enum<T>> safeEnumValue(name: String, default: T): T {
@@ -56,14 +66,22 @@ class ReaderViewModel : ViewModel() {
 
     private var cachedAtHome: AtHomeResponse? = null
     private var completedOfflineChapterId: String? = null
+    private var preloadedNextForChapterId: String? = null
+    private var sessionStartMillis: Long = 0L
+    private var sessionChapterId: String? = null
 
     fun loadChapter(chapterId: String, chapterTitle: String) {
+        recordActiveReadingSession()
         cleanupCompletedOfflineChapterIfNeeded(nextChapterId = chapterId)
+        sessionStartMillis = System.currentTimeMillis()
+        sessionChapterId = chapterId
         val prevState = _uiState.value
         ChapterNavigationManager.setCurrentChapter(chapterId)
         val next = ChapterNavigationManager.nextChapter
         val prev = ChapterNavigationManager.prevChapter
+        val mangaId = ChapterNavigationManager.currentMangaId
         cachedAtHome = null
+        preloadedNextForChapterId = null
 
         _uiState.value = ReaderUiState(
             chapterId = chapterId,
@@ -75,6 +93,9 @@ class ReaderViewModel : ViewModel() {
             keepScreenOn = prevState.keepScreenOn,
             volumeKeyNavigation = prevState.volumeKeyNavigation,
             doublePageSpread = prevState.doublePageSpread,
+            autoCropBorders = prevState.autoCropBorders,
+            perMangaSettingsEnabled = prevState.perMangaSettingsEnabled,
+            hasMangaId = mangaId != null,
             blueLightFilter = prevState.blueLightFilter,
             readerBrightness = prevState.readerBrightness,
             autoScrollEnabled = false,
@@ -86,8 +107,41 @@ class ReaderViewModel : ViewModel() {
         )
 
         viewModelScope.launch {
-            ChapterNavigationManager.currentMangaId?.let { mangaId ->
+            launch {
+                val statsRes = MangaRepository.getChapterStatistics(chapterId)
+                if (statsRes is Result.Success) {
+                    val comments = statsRes.data?.comments
+                    if (comments?.threadId != null) {
+                        _uiState.value = _uiState.value.copy(
+                            commentThreadId = comments.threadId,
+                            commentRepliesCount = comments.repliesCount
+                        )
+                    }
+                }
+            }
+            if (mangaId != null) {
                 launch { MangaRepository.markChapterReadOnServer(mangaId, chapterId) }
+                // Apply per-manga reading settings if stored
+                val custom = MangaReaderSettingsManager.getForManga(mangaId)
+                if (custom != null) {
+                    _uiState.value = _uiState.value.copy(
+                        perMangaSettingsEnabled = true,
+                        readingMode = custom.readingMode?.let { safeEnumValue(it, ReadingMode.SCROLL) }
+                            ?: safeEnumValue(AppPreferences.readingMode, ReadingMode.SCROLL),
+                        readingDirection = custom.readingDirection?.let { safeEnumValue(it, ReadingDirection.LTR) }
+                            ?: safeEnumValue(AppPreferences.readingDirection, ReadingDirection.LTR),
+                        doublePageSpread = custom.doublePageSpread ?: AppPreferences.doublePageSpread,
+                        autoCropBorders = custom.autoCropBorders ?: AppPreferences.autoCropBorders
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        perMangaSettingsEnabled = false,
+                        readingMode = safeEnumValue(AppPreferences.readingMode, ReadingMode.SCROLL),
+                        readingDirection = safeEnumValue(AppPreferences.readingDirection, ReadingDirection.LTR),
+                        doublePageSpread = AppPreferences.doublePageSpread,
+                        autoCropBorders = AppPreferences.autoCropBorders
+                    )
+                }
             }
 
             val offlinePages = DownloadManager.getOfflinePageUris(chapterId)
@@ -102,23 +156,21 @@ class ReaderViewModel : ViewModel() {
                 )
                 ReadingHistoryManager.updateProgress(chapterId, savedPage, offlinePages.size)
                 checkLastPageOffline(chapterId, savedPage, offlinePages.size, true)
+                checkPreloadNextChapter(savedPage, offlinePages.size, chapterId)
+                return@launch
+            }
+
+            // Use preloaded AtHomeResponse if available
+            val preloaded = PreloadedChapterCache.get(chapterId)
+            if (preloaded != null) {
+                PreloadedChapterCache.remove(chapterId)
+                applyLoadedAtHome(chapterId, preloaded)
                 return@launch
             }
 
             when (val result = MangaRepository.getChapterPages(chapterId)) {
                 is Result.Success -> {
-                    val atHome = result.data
-                    cachedAtHome = atHome
-                    val pageUrls = buildPageUrls(atHome, _uiState.value.dataSaver)
-                    val savedPage = ReadingHistoryManager.getSavedPage(chapterId)
-                        .coerceIn(0, (pageUrls.size - 1).coerceAtLeast(0))
-                    _uiState.value = _uiState.value.copy(
-                        pages = pageUrls,
-                        currentPage = savedPage,
-                        isLoading = false,
-                        isOffline = false
-                    )
-                    ReadingHistoryManager.updateProgress(chapterId, savedPage, pageUrls.size)
+                    applyLoadedAtHome(chapterId, result.data)
                 }
                 is Result.Error -> {
                     _uiState.value = _uiState.value.copy(
@@ -127,6 +179,47 @@ class ReaderViewModel : ViewModel() {
                     )
                 }
                 else -> {}
+            }
+        }
+    }
+
+    private fun applyLoadedAtHome(chapterId: String, atHome: AtHomeResponse) {
+        cachedAtHome = atHome
+        val pageUrls = buildPageUrls(atHome, _uiState.value.dataSaver)
+        val savedPage = ReadingHistoryManager.getSavedPage(chapterId)
+            .coerceIn(0, (pageUrls.size - 1).coerceAtLeast(0))
+        _uiState.value = _uiState.value.copy(
+            pages = pageUrls,
+            currentPage = savedPage,
+            isLoading = false,
+            isOffline = false
+        )
+        ReadingHistoryManager.updateProgress(chapterId, savedPage, pageUrls.size)
+        checkPreloadNextChapter(savedPage, pageUrls.size, chapterId)
+    }
+
+    private fun checkPreloadNextChapter(currentPage: Int, totalPages: Int, chapterId: String) {
+        if (totalPages <= 0) return
+        val progress = (currentPage + 1).toFloat() / totalPages.toFloat()
+        if (progress < 0.8f) return
+        if (preloadedNextForChapterId == chapterId) return
+        val nextId = ChapterNavigationManager.nextChapter?.id ?: return
+        preloadedNextForChapterId = chapterId
+
+        viewModelScope.launch {
+            if (DownloadManager.getOfflinePageUris(nextId) != null) return@launch
+            if (PreloadedChapterCache.get(nextId) == null) {
+                val res = MangaRepository.getChapterPages(nextId)
+                if (res is Result.Success) {
+                    PreloadedChapterCache.put(nextId, res.data)
+                    val urls = buildPageUrls(res.data, _uiState.value.dataSaver).take(3)
+                    _uiState.value = _uiState.value.copy(nextChapterPreloadUrls = urls)
+                }
+            } else {
+                PreloadedChapterCache.get(nextId)?.let { cached ->
+                    val urls = buildPageUrls(cached, _uiState.value.dataSaver).take(3)
+                    _uiState.value = _uiState.value.copy(nextChapterPreloadUrls = urls)
+                }
             }
         }
     }
@@ -150,8 +243,25 @@ class ReaderViewModel : ViewModel() {
         completedOfflineChapterId = null
     }
 
+    private fun recordActiveReadingSession() {
+        val chId = sessionChapterId ?: return
+        val start = sessionStartMillis
+        if (start <= 0L) return
+        val elapsedSeconds = (System.currentTimeMillis() - start) / 1000L
+        sessionStartMillis = 0L
+        sessionChapterId = null
+        ReadingStatsManager.recordSession(
+            mangaId = ChapterNavigationManager.currentMangaId ?: "",
+            mangaTitle = ChapterNavigationManager.currentMangaTitle ?: _uiState.value.chapterTitle,
+            chapterId = chId,
+            durationSeconds = elapsedSeconds,
+            tags = ChapterNavigationManager.currentMangaTags
+        )
+    }
+
     override fun onCleared() {
         super.onCleared()
+        recordActiveReadingSession()
         cleanupCompletedOfflineChapterIfNeeded()
     }
 
@@ -180,10 +290,45 @@ class ReaderViewModel : ViewModel() {
             )
         }
         checkLastPageOffline(state.chapterId, clamped, state.pages.size, state.isOffline)
+        checkPreloadNextChapter(clamped, state.pages.size, state.chapterId)
     }
 
     fun toggleControls() {
         _uiState.value = _uiState.value.copy(showControls = !_uiState.value.showControls)
+    }
+
+    fun togglePerMangaSettings() {
+        val mangaId = ChapterNavigationManager.currentMangaId ?: return
+        val next = !_uiState.value.perMangaSettingsEnabled
+        _uiState.value = _uiState.value.copy(perMangaSettingsEnabled = next)
+        viewModelScope.launch {
+            if (next) {
+                persistPerMangaSettings(mangaId)
+            } else {
+                MangaReaderSettingsManager.clearForManga(mangaId)
+                _uiState.value = _uiState.value.copy(
+                    readingMode = safeEnumValue(AppPreferences.readingMode, ReadingMode.SCROLL),
+                    readingDirection = safeEnumValue(AppPreferences.readingDirection, ReadingDirection.LTR),
+                    doublePageSpread = AppPreferences.doublePageSpread,
+                    autoCropBorders = AppPreferences.autoCropBorders
+                )
+            }
+        }
+    }
+
+    private fun persistPerMangaSettings(mangaId: String) {
+        val s = _uiState.value
+        viewModelScope.launch {
+            MangaReaderSettingsManager.saveForManga(
+                MangaReaderSettingsEntity(
+                    mangaId = mangaId,
+                    readingMode = s.readingMode.name,
+                    readingDirection = s.readingDirection.name,
+                    doublePageSpread = s.doublePageSpread,
+                    autoCropBorders = s.autoCropBorders
+                )
+            )
+        }
     }
 
     fun toggleReadingMode() {
@@ -193,20 +338,46 @@ class ReaderViewModel : ViewModel() {
             readingMode = newMode,
             autoScrollEnabled = false
         )
-        AppPreferences.readingMode = newMode.name
+        val mangaId = ChapterNavigationManager.currentMangaId
+        if (_uiState.value.perMangaSettingsEnabled && mangaId != null) {
+            persistPerMangaSettings(mangaId)
+        } else {
+            AppPreferences.readingMode = newMode.name
+        }
     }
 
     fun toggleReadingDirection() {
         val newDir = if (_uiState.value.readingDirection == ReadingDirection.LTR)
             ReadingDirection.RTL else ReadingDirection.LTR
         _uiState.value = _uiState.value.copy(readingDirection = newDir)
-        AppPreferences.readingDirection = newDir.name
+        val mangaId = ChapterNavigationManager.currentMangaId
+        if (_uiState.value.perMangaSettingsEnabled && mangaId != null) {
+            persistPerMangaSettings(mangaId)
+        } else {
+            AppPreferences.readingDirection = newDir.name
+        }
     }
 
     fun toggleDoublePageSpread() {
         val newValue = !_uiState.value.doublePageSpread
-        AppPreferences.doublePageSpread = newValue
         _uiState.value = _uiState.value.copy(doublePageSpread = newValue)
+        val mangaId = ChapterNavigationManager.currentMangaId
+        if (_uiState.value.perMangaSettingsEnabled && mangaId != null) {
+            persistPerMangaSettings(mangaId)
+        } else {
+            AppPreferences.doublePageSpread = newValue
+        }
+    }
+
+    fun toggleAutoCropBorders() {
+        val newValue = !_uiState.value.autoCropBorders
+        _uiState.value = _uiState.value.copy(autoCropBorders = newValue)
+        val mangaId = ChapterNavigationManager.currentMangaId
+        if (_uiState.value.perMangaSettingsEnabled && mangaId != null) {
+            persistPerMangaSettings(mangaId)
+        } else {
+            AppPreferences.autoCropBorders = newValue
+        }
     }
 
     fun toggleBlueLightFilter() {

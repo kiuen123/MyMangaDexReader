@@ -3,24 +3,33 @@ package com.example.mymangadexreader.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,11 +38,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.LanguagePreference
+import com.example.mymangadexreader.data.SavedFilterPreset
 import com.example.mymangadexreader.data.UpdateNotificationManager
 import com.example.mymangadexreader.data.model.MangaData
+import com.example.mymangadexreader.data.model.MangaStatisticsData
 import com.example.mymangadexreader.data.model.Tag
 import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
+import com.example.mymangadexreader.ui.viewmodel.HomeSearchMode
 import com.example.mymangadexreader.ui.viewmodel.HomeViewModel
 import com.example.mymangadexreader.ui.viewmodel.MangaDemographic
 import com.example.mymangadexreader.ui.viewmodel.MangaOriginalLang
@@ -45,14 +57,26 @@ import com.example.mymangadexreader.ui.viewmodel.MangaSortOption
 fun AllMangaTab(
     modifier: Modifier = Modifier,
     onMangaClick: (String) -> Unit,
+    onAuthorClick: (authorId: String, authorName: String) -> Unit = { _, _ -> },
+    onGroupClick: (groupId: String, groupName: String) -> Unit = { _, _ -> },
     onUpdatesClick: () -> Unit = {},
     viewModel: HomeViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
+    val savedPresets by viewModel.savedPresets.collectAsStateWithLifecycle()
     val unreadUpdateCount by UpdateNotificationManager.unreadCountFlow.collectAsStateWithLifecycle()
     val gridState = rememberLazyGridState()
     var showLangPicker by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
+    var isSearchFocused by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.actionMessage) {
+        val msg = uiState.actionMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearActionMessage()
+    }
 
     // Language picker dialog
     if (showLangPicker) {
@@ -68,6 +92,7 @@ fun AllMangaTab(
     if (showFilterSheet) {
         FilterBottomSheet(
             availableTags = uiState.availableTags,
+            savedPresets = savedPresets,
             initialStatuses = uiState.selectedStatuses,
             initialTagIds = uiState.selectedTagIds,
             initialExcludedTagIds = uiState.excludedTagIds,
@@ -78,6 +103,14 @@ fun AllMangaTab(
                 viewModel.applyFilters(statuses, tagIds, excludedTagIds, origLangs, demographics, sort)
                 showFilterSheet = false
             },
+            onSavePreset = { name, statuses, tagIds, excludedTagIds, origLangs, demographics, sort ->
+                viewModel.saveCurrentFilterPreset(name, statuses, tagIds, excludedTagIds, origLangs, demographics, sort)
+            },
+            onApplyPreset = { preset ->
+                viewModel.applySavedPreset(preset)
+                showFilterSheet = false
+            },
+            onDeletePreset = { id -> viewModel.deleteSavedPreset(id) },
             onClear = {
                 viewModel.clearFilters()
                 showFilterSheet = false
@@ -114,27 +147,41 @@ fun AllMangaTab(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        // Inline top bar
-        Surface(color = MaterialTheme.colorScheme.primaryContainer) {
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        "Tất cả truyện",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Inline top bar
+            Surface(color = MaterialTheme.colorScheme.primaryContainer) {
+                Column {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        IconButton(onClick = onUpdatesClick) {
+                        Text(
+                            "Tất cả truyện",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            IconButton(
+                                onClick = { viewModel.pickRandomManga(onMangaClick) },
+                                enabled = !uiState.isPickingRandom
+                            ) {
+                                if (uiState.isPickingRandom) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(
+                                        Icons.Default.Casino,
+                                        contentDescription = "Truyện ngẫu nhiên"
+                                    )
+                                }
+                            }
+                            IconButton(onClick = onUpdatesClick) {
                             BadgedBox(
                                 badge = {
                                     if (unreadUpdateCount > 0) {
@@ -177,7 +224,15 @@ fun AllMangaTab(
                     OutlinedTextField(
                         value = uiState.searchQuery,
                         onValueChange = viewModel::onSearchQueryChange,
-                        placeholder = { Text("Tìm kiếm truyện...") },
+                        placeholder = {
+                            Text(
+                                when (uiState.searchMode) {
+                                    HomeSearchMode.MANGA -> "Tìm kiếm truyện..."
+                                    HomeSearchMode.AUTHOR -> "Tìm tác giả / họa sĩ..."
+                                    HomeSearchMode.GROUP -> "Tìm nhóm dịch..."
+                                }
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (uiState.searchQuery.isNotEmpty()) {
@@ -187,77 +242,258 @@ fun AllMangaTab(
                             }
                         },
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { isSearchFocused = it.isFocused },
                         shape = RoundedCornerShape(24.dp)
                     )
-                    FilledTonalIconButton(onClick = { showFilterSheet = true }) {
-                        BadgedBox(
-                            badge = {
-                                if (uiState.activeFilterCount > 0) {
-                                    Badge { Text("${uiState.activeFilterCount}") }
+                    if (uiState.searchMode == HomeSearchMode.MANGA) {
+                        FilledTonalIconButton(onClick = { showFilterSheet = true }) {
+                            BadgedBox(
+                                badge = {
+                                    if (uiState.activeFilterCount > 0) {
+                                        Badge { Text("${uiState.activeFilterCount}") }
+                                    }
                                 }
+                            ) {
+                                Icon(Icons.Default.FilterList, contentDescription = "Bộ lọc")
                             }
-                        ) {
-                            Icon(Icons.Default.FilterList, contentDescription = "Bộ lọc")
                         }
                     }
                 }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    MangaSortOption.entries.forEach { option ->
+                    HomeSearchMode.entries.forEach { mode ->
                         FilterChip(
-                            selected = uiState.sortOption == option,
-                            onClick = { viewModel.selectSortOption(option) },
-                            label = { Text(option.displayName) }
+                            selected = uiState.searchMode == mode,
+                            onClick = { viewModel.selectSearchMode(mode) },
+                            label = { Text(mode.displayName, style = MaterialTheme.typography.labelSmall) }
                         )
+                    }
+                }
+                if (isSearchFocused && searchHistory.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.History,
+                            contentDescription = "Lịch sử tìm kiếm",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        searchHistory.forEach { query ->
+                            InputChip(
+                                selected = false,
+                                onClick = { viewModel.selectSearchHistory(query) },
+                                label = { Text(query, style = MaterialTheme.typography.labelSmall) },
+                                trailingIcon = {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Xóa",
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clickable { viewModel.removeSearchHistory(query) }
+                                    )
+                                }
+                            )
+                        }
+                        TextButton(
+                            onClick = { viewModel.clearSearchHistory() },
+                            contentPadding = PaddingValues(horizontal = 6.dp)
+                        ) {
+                            Text("Xóa hết", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                if (uiState.searchMode == HomeSearchMode.MANGA) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MangaSortOption.entries.forEach { option ->
+                            FilterChip(
+                                selected = uiState.sortOption == option,
+                                onClick = { viewModel.selectSortOption(option) },
+                                label = { Text(option.displayName) }
+                            )
+                        }
+                        savedPresets.forEach { preset ->
+                            AssistChip(
+                                onClick = { viewModel.applySavedPreset(preset) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Bookmarks,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                },
+                                label = { Text(preset.name, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
                     }
                 }
             }
         }
 
         Box(modifier = Modifier.weight(1f)) {
-            when {
-                uiState.isLoading && uiState.mangaList.isEmpty() -> {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                }
-                uiState.error != null && uiState.mangaList.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = uiState.error ?: "Lỗi không xác định",
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(16.dp)
+            when (uiState.searchMode) {
+                HomeSearchMode.AUTHOR -> {
+                    when {
+                        uiState.isLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        uiState.error != null -> Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(uiState.error ?: "Lỗi", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
+                            Button(onClick = viewModel::retry) { Text("Thử lại") }
+                        }
+                        uiState.authorResults.isEmpty() -> Text(
+                            "Không tìm thấy tác giả nào.",
+                            modifier = Modifier.align(Alignment.Center),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Button(onClick = viewModel::retry) { Text("Thử lại") }
+                        else -> LazyColumn(
+                            contentPadding = PaddingValues(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(uiState.authorResults, key = { it.id }) { author ->
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onAuthorClick(author.id, author.attributes.name) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(author.attributes.name, fontWeight = FontWeight.SemiBold)
+                                            author.attributes.getBiographyText()?.let { bio ->
+                                                Text(
+                                                    text = bio,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                else -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 150.dp),
-                        state = gridState,
-                        contentPadding = PaddingValues(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(uiState.mangaList, key = { it.id }) { manga ->
-                            MangaCard(manga = manga, onClick = { onMangaClick(manga.id) })
+                HomeSearchMode.GROUP -> {
+                    when {
+                        uiState.isLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        uiState.error != null -> Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(uiState.error ?: "Lỗi", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
+                            Button(onClick = viewModel::retry) { Text("Thử lại") }
                         }
-                        if (uiState.isLoadingMore) {
-                            item {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                    contentAlignment = Alignment.Center
+                        uiState.groupResults.isEmpty() -> Text(
+                            "Không tìm thấy nhóm dịch nào.",
+                            modifier = Modifier.align(Alignment.Center),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        else -> LazyColumn(
+                            contentPadding = PaddingValues(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(uiState.groupResults, key = { it.id }) { group ->
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onGroupClick(group.id, group.attributes.name) },
+                                    shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(group.attributes.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                            if (group.attributes.verified || group.attributes.official) {
+                                                Icon(Icons.Default.Verified, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                        group.attributes.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                                            Text(
+                                                text = desc,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                HomeSearchMode.MANGA -> {
+                    when {
+                        uiState.isLoading && uiState.mangaList.isEmpty() -> {
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        }
+                        uiState.error != null && uiState.mangaList.isEmpty() -> {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = uiState.error ?: "Lỗi không xác định",
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                                Button(onClick = viewModel::retry) { Text("Thử lại") }
+                            }
+                        }
+                        else -> {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 150.dp),
+                                state = gridState,
+                                contentPadding = PaddingValues(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(uiState.mangaList, key = { it.id }) { manga ->
+                                    MangaCard(
+                                        manga = manga,
+                                        statistics = uiState.statisticsMap[manga.id],
+                                        onClick = { onMangaClick(manga.id) }
+                                    )
+                                }
+                                if (uiState.isLoadingMore) {
+                                    item {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -265,6 +501,11 @@ fun AllMangaTab(
                 }
             }
         }
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 }
 
@@ -280,6 +521,7 @@ fun HomeScreen(
 @Composable
 private fun FilterBottomSheet(
     availableTags: List<Tag>,
+    savedPresets: List<SavedFilterPreset>,
     initialStatuses: Set<MangaPubStatus>,
     initialTagIds: Set<String>,
     initialExcludedTagIds: Set<String>,
@@ -294,6 +536,17 @@ private fun FilterBottomSheet(
         Set<MangaDemographic>,
         MangaSortOption
     ) -> Unit,
+    onSavePreset: (
+        String,
+        Set<MangaPubStatus>,
+        Set<String>,
+        Set<String>,
+        Set<MangaOriginalLang>,
+        Set<MangaDemographic>,
+        MangaSortOption
+    ) -> Unit,
+    onApplyPreset: (SavedFilterPreset) -> Unit,
+    onDeletePreset: (String) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -303,6 +556,45 @@ private fun FilterBottomSheet(
     var selectedOriginalLanguages by remember { mutableStateOf(initialOriginalLanguages) }
     var selectedDemographics by remember { mutableStateOf(initialDemographics) }
     var selectedSort by remember { mutableStateOf(initialSort) }
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var presetName by remember { mutableStateOf("") }
+
+    if (showSavePresetDialog) {
+        AlertDialog(
+            onDismissRequest = { showSavePresetDialog = false },
+            title = { Text("Lưu bộ lọc") },
+            text = {
+                OutlinedTextField(
+                    value = presetName,
+                    onValueChange = { presetName = it },
+                    label = { Text("Tên bộ lọc (vd: Manga Hành động)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSavePreset(
+                            presetName,
+                            selectedStatuses,
+                            selectedTagIds,
+                            excludedTagIds,
+                            selectedOriginalLanguages,
+                            selectedDemographics,
+                            selectedSort
+                        )
+                        presetName = ""
+                        showSavePresetDialog = false
+                    },
+                    enabled = presetName.isNotBlank()
+                ) { Text("Lưu") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSavePresetDialog = false }) { Text("Hủy") }
+            }
+        )
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -313,11 +605,51 @@ private fun FilterBottomSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Bộ lọc & Sắp xếp",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Bộ lọc & Sắp xếp",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(onClick = { showSavePresetDialog = true }) {
+                    Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Lưu bộ lọc")
+                }
+            }
+
+            if (savedPresets.isNotEmpty()) {
+                Text(
+                    text = "Bộ lọc đã lưu",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    savedPresets.forEach { preset ->
+                        InputChip(
+                            selected = false,
+                            onClick = { onApplyPreset(preset) },
+                            label = { Text(preset.name) },
+                            trailingIcon = {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Xóa bộ lọc",
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { onDeletePreset(preset.id) }
+                                )
+                            }
+                        )
+                    }
+                }
+            }
 
             Text(
                 text = "Sắp xếp theo",
@@ -490,6 +822,7 @@ private fun FilterBottomSheet(
 @Composable
 internal fun MangaCard(
     manga: MangaData,
+    statistics: MangaStatisticsData? = null,
     onClick: () -> Unit
 ) {
     val coverRel = manga.relationships.firstOrNull { it.type == "cover_art" }
@@ -579,9 +912,32 @@ internal fun MangaCard(
                         )
                     }
                 }
+                statistics?.let { stats ->
+                    val score = stats.rating?.bayesian ?: stats.rating?.average
+                    val scoreText = score?.let { String.format(java.util.Locale.US, "%.1f", it) }
+                    val followsText = formatCompactFollows(stats.follows)
+                    if (scoreText != null || stats.follows > 0) {
+                        Text(
+                            text = buildString {
+                                if (scoreText != null) append("⭐ $scoreText")
+                                if (scoreText != null && stats.follows > 0) append(" • ")
+                                if (stats.follows > 0) append(followsText)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
 
     }
+}
+
+private fun formatCompactFollows(count: Int): String = when {
+    count >= 1_000_000 -> String.format(java.util.Locale.US, "%.1fM", count / 1_000_000.0)
+    count >= 1_000 -> String.format(java.util.Locale.US, "%.1fK", count / 1_000.0)
+    else -> count.toString()
 }
 

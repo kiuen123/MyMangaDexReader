@@ -2,6 +2,9 @@ package com.example.mymangadexreader.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 enum class AppThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
 
@@ -23,11 +26,21 @@ object AppPreferences {
     private const val KEY_AUTO_SCROLL_SPEED = "auto_scroll_speed"
     private const val KEY_AUTO_DELETE_OFFLINE = "auto_delete_offline"
     private const val KEY_SYNC_READING_MARKERS = "sync_reading_markers"
+    private const val KEY_AUTO_CROP_BORDERS = "auto_crop_borders"
+    private const val KEY_AUTO_DOWNLOAD_NEW = "auto_download_new"
+    private const val KEY_DOWNLOAD_WIFI_ONLY = "download_wifi_only"
+    private const val KEY_DOWNLOAD_CHARGING_ONLY = "download_charging_only"
+    private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
+    private const val KEY_HIDE_IN_RECENTS = "hide_in_recents"
 
     private lateinit var prefs: SharedPreferences
 
+    private val _hideInRecentsFlow = MutableStateFlow(false)
+    val hideInRecentsFlow: StateFlow<Boolean> = _hideInRecentsFlow.asStateFlow()
+
     fun init(context: Context) {
         prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        _hideInRecentsFlow.value = prefs.getBoolean(KEY_HIDE_IN_RECENTS, false)
     }
 
     var readingMode: String
@@ -103,4 +116,31 @@ object AppPreferences {
     var syncReadingMarkers: Boolean
         get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_SYNC_READING_MARKERS, true) else true
         set(value) { if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_SYNC_READING_MARKERS, value).apply() }
+
+    var autoCropBorders: Boolean
+        get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_AUTO_CROP_BORDERS, false) else false
+        set(value) { if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_AUTO_CROP_BORDERS, value).apply() }
+
+    var autoDownloadNewChapters: Boolean
+        get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_AUTO_DOWNLOAD_NEW, false) else false
+        set(value) { if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_AUTO_DOWNLOAD_NEW, value).apply() }
+
+    var downloadWifiOnly: Boolean
+        get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_DOWNLOAD_WIFI_ONLY, true) else true
+        set(value) { if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_DOWNLOAD_WIFI_ONLY, value).apply() }
+
+    var downloadChargingOnly: Boolean
+        get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_DOWNLOAD_CHARGING_ONLY, false) else false
+        set(value) { if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_DOWNLOAD_CHARGING_ONLY, value).apply() }
+
+    var appLockEnabled: Boolean
+        get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_APP_LOCK_ENABLED, false) else false
+        set(value) { if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_APP_LOCK_ENABLED, value).apply() }
+
+    var hideInRecents: Boolean
+        get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_HIDE_IN_RECENTS, false) else false
+        set(value) {
+            if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_HIDE_IN_RECENTS, value).apply()
+            _hideInRecentsFlow.value = value
+        }
 }

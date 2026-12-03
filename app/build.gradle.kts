@@ -3,6 +3,8 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.google.devtools.ksp)
+    alias(libs.plugins.hilt.android)
 }
 
 val localProps = Properties().apply {
@@ -24,20 +26,24 @@ android {
         applicationId = "com.example.mymangadexreader"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.0.6"
+        versionCode = 7
+        versionName = "0.0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        val clientId = localProps.getProperty("MANGADEX_CLIENT_ID") ?: ""
-        val clientSecret = localProps.getProperty("MANGADEX_CLIENT_SECRET") ?: ""
-        buildConfigField("String", "MANGADEX_CLIENT_ID", "\"$clientId\"")
-        buildConfigField("String", "MANGADEX_CLIENT_SECRET", "\"$clientSecret\"")
     }
 
     buildTypes {
+        debug {
+            val clientId = localProps.getProperty("MANGADEX_CLIENT_ID") ?: ""
+            val clientSecret = localProps.getProperty("MANGADEX_CLIENT_SECRET") ?: ""
+            buildConfigField("String", "MANGADEX_CLIENT_ID", "\"$clientId\"")
+            buildConfigField("String", "MANGADEX_CLIENT_SECRET", "\"$clientSecret\"")
+        }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            buildConfigField("String", "MANGADEX_CLIENT_ID", "\"\"")
+            buildConfigField("String", "MANGADEX_CLIENT_SECRET", "\"\"")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -72,6 +78,14 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
     implementation(libs.coil.compose)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)

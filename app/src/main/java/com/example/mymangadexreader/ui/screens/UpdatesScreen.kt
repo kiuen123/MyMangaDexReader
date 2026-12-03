@@ -30,6 +30,7 @@ import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.example.mymangadexreader.data.repository.TrackedMangaItem
+import com.example.mymangadexreader.ui.components.GuestLoginPrompt
 import com.example.mymangadexreader.ui.viewmodel.UpdatesSourceFilter
 import com.example.mymangadexreader.ui.viewmodel.UpdatesViewModel
 
@@ -37,6 +38,8 @@ import com.example.mymangadexreader.ui.viewmodel.UpdatesViewModel
 @Composable
 fun UpdatesScreen(
     onMangaClick: (String) -> Unit,
+    onGroupClick: (groupId: String, groupName: String) -> Unit = { _, _ -> },
+    onLoginClick: () -> Unit = {},
     onBack: () -> Unit,
     viewModel: UpdatesViewModel = viewModel()
 ) {
@@ -56,7 +59,10 @@ fun UpdatesScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "Từ Thư viện & MDList",
+                            if (uiState.selectedFilter == UpdatesSourceFilter.PUBLIC_LATEST)
+                                "Chương mới đăng toàn MangaDex"
+                            else
+                                "Từ Thư viện & MDList",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -102,13 +108,16 @@ fun UpdatesScreen(
                     FilterChip(
                         selected = uiState.selectedFilter == filter,
                         onClick = { viewModel.selectFilter(filter) },
-                        label = { Text("${filter.displayName} ($count)") }
+                        label = {
+                            val suffix = if (count > 0) " ($count)" else ""
+                            Text("${filter.displayName}$suffix")
+                        }
                     )
                 }
             }
 
             // Notification banner when there are newly updated manga
-            if (unreadIds.isNotEmpty()) {
+            if (uiState.isLoggedIn && unreadIds.isNotEmpty()) {
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer,
                     shape = RoundedCornerShape(12.dp),
@@ -142,59 +151,37 @@ fun UpdatesScreen(
             }
 
             Box(modifier = Modifier.weight(1f)) {
-                if (uiState.selectedFilter == UpdatesSourceFilter.FOLLOW_FEED) {
-                    when {
-                        uiState.isFeedLoading -> {
-                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                        }
-                        uiState.feedError != null -> {
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    text = uiState.feedError ?: "Lỗi không xác định",
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                                Button(onClick = { viewModel.loadFollowFeed() }) {
-                                    Text("Thử lại")
-                                }
-                            }
-                        }
-                        uiState.followFeedChapters.isEmpty() -> {
-                            Text(
-                                text = "Chưa có chương mới trong Follow Feed",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.align(Alignment.Center).padding(24.dp)
-                            )
-                        }
-                        else -> {
-                            LazyColumn(
-                                contentPadding = PaddingValues(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(uiState.followFeedChapters, key = { it.id }) { chapter ->
-                                    FollowFeedChapterCard(
-                                        chapter = chapter,
-                                        onClick = {
-                                            val mangaId = chapter.relationships
-                                                .firstOrNull { it.type == "manga" }?.id
-                                            if (mangaId != null) {
-                                                onMangaClick(mangaId)
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                when {
+                    uiState.selectedFilter == UpdatesSourceFilter.PUBLIC_LATEST -> {
+                        ChapterFeedList(
+                            chapters = uiState.publicLatestChapters,
+                            isLoading = uiState.isPublicLoading,
+                            error = uiState.publicError,
+                            emptyText = "Chưa có chương mới nào",
+                            onRetry = { viewModel.loadPublicLatest() },
+                            onMangaClick = onMangaClick,
+                            onGroupClick = onGroupClick
+                        )
                     }
-                } else {
-                    when {
-                        uiState.isLoading && uiState.allItems.isEmpty() -> {
+                    !uiState.isLoggedIn -> {
+                        GuestLoginPrompt(
+                            title = "Cập nhật từ Thư viện & Theo dõi",
+                            description = "Đăng nhập tài khoản MangaDex để theo dõi chương mới từ Thư viện, MDList và Follow Feed, hoặc chọn \"Mới toàn sàn\" để xem không cần đăng nhập.",
+                            onLoginClick = onLoginClick
+                        )
+                    }
+                    uiState.selectedFilter == UpdatesSourceFilter.FOLLOW_FEED -> {
+                        ChapterFeedList(
+                            chapters = uiState.followFeedChapters,
+                            isLoading = uiState.isFeedLoading,
+                            error = uiState.feedError,
+                            emptyText = "Chưa có chương mới trong Follow Feed",
+                            onRetry = { viewModel.loadFollowFeed() },
+                            onMangaClick = onMangaClick,
+                            onGroupClick = onGroupClick
+                        )
+                    }
+                    uiState.isLoading && uiState.allItems.isEmpty() -> {
                         CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                     }
                     uiState.error != null && uiState.allItems.isEmpty() -> {
@@ -253,6 +240,68 @@ fun UpdatesScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChapterFeedList(
+    chapters: List<ChapterData>,
+    isLoading: Boolean,
+    error: String?,
+    emptyText: String,
+    onRetry: () -> Unit,
+    onMangaClick: (String) -> Unit,
+    onGroupClick: (groupId: String, groupName: String) -> Unit
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        when {
+            isLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            error != null -> {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(text = error, color = MaterialTheme.colorScheme.error)
+                    Button(onClick = onRetry) { Text("Thử lại") }
+                }
+            }
+            chapters.isEmpty() -> {
+                Text(
+                    text = emptyText,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp)
+                )
+            }
+            else -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(chapters, key = { it.id }) { chapter ->
+                        val mangaRel = chapter.relationships.firstOrNull { it.type == "manga" }
+                        val groupRel = chapter.relationships.firstOrNull { it.type == "scanlation_group" }
+                        FollowFeedChapterCard(
+                            chapter = chapter,
+                            mangaTitle = mangaRel?.attributes?.getMangaTitle(),
+                            onClick = {
+                                if (mangaRel != null) {
+                                    onMangaClick(mangaRel.id)
+                                }
+                            },
+                            onGroupClick = {
+                                val gName = groupRel?.attributes?.name
+                                if (groupRel != null && !gName.isNullOrBlank()) {
+                                    onGroupClick(groupRel.id, gName)
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -381,9 +430,12 @@ private fun TrackedMangaUpdateCard(
 @Composable
 private fun FollowFeedChapterCard(
     chapter: ChapterData,
-    onClick: () -> Unit
+    mangaTitle: String? = null,
+    onClick: () -> Unit,
+    onGroupClick: () -> Unit = {}
 ) {
     val uploader = chapter.getUploaderDisplay()
+    val hasGroup = chapter.relationships.any { it.type == "scanlation_group" && !it.attributes?.name.isNullOrBlank() }
     val date = chapter.attributes.publishAt?.take(10)
     val lang = chapter.attributes.translatedLanguage?.uppercase() ?: ""
 
@@ -399,6 +451,15 @@ private fun FollowFeedChapterCard(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            if (!mangaTitle.isNullOrBlank()) {
+                Text(
+                    text = mangaTitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
                 text = chapter.attributes.getDisplayTitle(),
                 style = MaterialTheme.typography.titleSmall,
@@ -425,7 +486,9 @@ private fun FollowFeedChapterCard(
                         color = MaterialTheme.colorScheme.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .then(if (hasGroup) Modifier.clickable(onClick = onGroupClick) else Modifier)
                     )
                 }
                 if (date != null) {

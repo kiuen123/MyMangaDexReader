@@ -1,6 +1,7 @@
 package com.example.mymangadexreader.data.worker
 
 import android.content.Context
+import androidx.glance.appwidget.updateAll
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -12,6 +13,7 @@ import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.UpdateNotificationManager
 import com.example.mymangadexreader.data.api.TokenManager
+import com.example.mymangadexreader.widget.UpdatesWidget
 import java.util.concurrent.TimeUnit
 
 class ChapterUpdateWorker(
@@ -26,6 +28,7 @@ class ChapterUpdateWorker(
             LanguagePreference.init()
             UpdateNotificationManager.init(applicationContext)
             UpdateNotificationManager.checkForUpdates(applicationContext)
+            runCatching { UpdatesWidget().updateAll(applicationContext) }
             Result.success()
         } catch (_: Exception) {
             Result.retry()

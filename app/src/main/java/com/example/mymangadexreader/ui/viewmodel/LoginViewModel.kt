@@ -11,10 +11,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 data class LoginUiState(
-    // Pre-fill from last login (username always shown, password only if remember=true)
     val username: String = TokenManager.savedUsername ?: "",
     val password: String = if (TokenManager.rememberLogin) TokenManager.savedPassword ?: "" else "",
-    val rememberLogin: Boolean = TokenManager.rememberLogin,
+    val rememberLogin: Boolean = TokenManager.rememberLogin && TokenManager.isSecureStorageAvailable,
+    val clientId: String = TokenManager.customClientId ?: "",
+    val clientSecret: String = TokenManager.customClientSecret ?: "",
+    val hasDefaultClientConfig: Boolean = TokenManager.hasClientConfig(),
+    val isSecureStorageAvailable: Boolean = TokenManager.isSecureStorageAvailable,
     val isLoading: Boolean = false,
     val isAutoLogin: Boolean = false,
     val error: String? = null,
@@ -27,8 +30,7 @@ class LoginViewModel : ViewModel() {
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
     init {
-        // Auto-login only when remember-me is on and full credentials are saved
-        if (TokenManager.hasSavedCredentials()) {
+        if (TokenManager.hasSavedCredentials() && !TokenManager.isLoggedIn()) {
             autoLogin()
         }
     }
@@ -38,14 +40,13 @@ class LoginViewModel : ViewModel() {
         val password = TokenManager.savedPassword ?: return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, isAutoLogin = true, error = null)
-            when (val result = MangaRepository.authenticate(username, password, remember = true)) {
+            when (MangaRepository.authenticate(username, password, remember = true)) {
                 is Result.Success -> {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false, isAutoLogin = false, loginSuccess = true
                     )
                 }
                 is Result.Error -> {
-                    // Auto-login failed → show form with prefilled username
                     _uiState.value = _uiState.value.copy(
                         isLoading = false, isAutoLogin = false, error = null
                     )
@@ -67,23 +68,38 @@ class LoginViewModel : ViewModel() {
         _uiState.value = _uiState.value.copy(rememberLogin = value)
     }
 
+    fun onClientIdChange(value: String) {
+        _uiState.value = _uiState.value.copy(clientId = value, error = null)
+    }
+
+    fun onClientSecretChange(value: String) {
+        _uiState.value = _uiState.value.copy(clientSecret = value, error = null)
+    }
+
     fun login() {
-        val username = _uiState.value.username.trim()
-        val password = _uiState.value.password
-        val remember = _uiState.value.rememberLogin
+        val state = _uiState.value
+        val username = state.username.trim()
+        val password = state.password
+        val remember = state.rememberLogin
         if (username.isBlank()) {
-            _uiState.value = _uiState.value.copy(error = "Vui lòng nhập tên đăng nhập")
+            _uiState.value = state.copy(error = "Vui lòng nhập tên đăng nhập")
             return
         }
         if (password.isBlank()) {
-            _uiState.value = _uiState.value.copy(error = "Vui lòng nhập mật khẩu")
+            _uiState.value = state.copy(error = "Vui lòng nhập mật khẩu")
             return
         }
+        val cId = state.clientId.trim().takeIf { it.isNotEmpty() }
+        val cSecret = state.clientSecret.trim().takeIf { it.isNotEmpty() }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-            when (val result = MangaRepository.authenticate(username, password, remember)) {
+            when (val result = MangaRepository.authenticate(username, password, remember, cId, cSecret)) {
                 is Result.Success -> {
-                    _uiState.value = _uiState.value.copy(isLoading = false, loginSuccess = true)
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        loginSuccess = true,
+                        hasDefaultClientConfig = TokenManager.hasClientConfig()
+                    )
                 }
                 is Result.Error -> {
                     _uiState.value = _uiState.value.copy(isLoading = false, error = result.message)

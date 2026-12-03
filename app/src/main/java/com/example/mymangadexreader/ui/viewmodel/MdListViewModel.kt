@@ -2,6 +2,7 @@ package com.example.mymangadexreader.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MdListData
 import com.example.mymangadexreader.data.repository.MangaRepository
@@ -9,10 +10,14 @@ import com.example.mymangadexreader.data.repository.Result
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 data class MdListUiState(
+    val isLoggedIn: Boolean = TokenManager.isLoggedIn(),
     val lists: List<MdListData> = emptyList(),
+    val followedLists: List<MdListData> = emptyList(),
     val isLoading: Boolean = false,
     val isMutating: Boolean = false,
     val error: String? = null,
@@ -30,7 +35,16 @@ class MdListViewModel : ViewModel() {
     val uiState: StateFlow<MdListUiState> = _uiState.asStateFlow()
 
     init {
-        loadLists()
+        TokenManager.isLoggedInFlow
+            .onEach { loggedIn ->
+                _uiState.value = _uiState.value.copy(isLoggedIn = loggedIn)
+                if (loggedIn) {
+                    loadLists()
+                } else {
+                    _uiState.value = MdListUiState(isLoggedIn = false)
+                }
+            }
+            .launchIn(viewModelScope)
     }
 
     fun clearActionMessage() {
@@ -38,8 +52,14 @@ class MdListViewModel : ViewModel() {
     }
 
     fun loadLists() {
+        if (!TokenManager.isLoggedIn()) {
+            _uiState.value = MdListUiState(isLoggedIn = false)
+            return
+        }
         _uiState.value = _uiState.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
+            val followedRes = MangaRepository.getFollowedLists()
+            val followed = (followedRes as? Result.Success)?.data ?: _uiState.value.followedLists
             when (val result = MangaRepository.getUserLists()) {
                 is Result.Success -> {
                     val fetchedLists = result.data.data
@@ -48,12 +68,17 @@ class MdListViewModel : ViewModel() {
                     }
                     _uiState.value = _uiState.value.copy(
                         lists = fetchedLists,
+                        followedLists = followed.filter { f -> fetchedLists.none { it.id == f.id } },
                         selectedList = updatedSelected ?: _uiState.value.selectedList,
                         isLoading = false
                     )
                 }
                 is Result.Error -> {
-                    _uiState.value = _uiState.value.copy(isLoading = false, error = result.message)
+                    _uiState.value = _uiState.value.copy(
+                        followedLists = followed,
+                        isLoading = false,
+                        error = result.message
+                    )
                 }
                 else -> {}
             }

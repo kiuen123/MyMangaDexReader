@@ -5,7 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.mymangadexreader.data.LanguageOption
 import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.ReadingHistoryManager
+import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.model.ChapterData
+import com.example.mymangadexreader.data.model.CoverData
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MangaStatisticsData
 import com.example.mymangadexreader.data.model.MangaStatus
@@ -19,11 +21,21 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
-const val CHAPTERS_PER_PAGE = 50   // kept for potential future use
+const val CHAPTERS_PER_PAGE = 50
+
+data class RelatedMangaItem(
+    val relationLabel: String,
+    val manga: MangaData
+)
 
 data class MangaDetailUiState(
+    val isLoggedIn: Boolean = TokenManager.isLoggedIn(),
     val manga: MangaData? = null,
     val statistics: MangaStatisticsData? = null,
+    val relatedManga: List<RelatedMangaItem> = emptyList(),
+    val covers: List<CoverData> = emptyList(),
+    val isCoversLoading: Boolean = false,
+    val missingChapters: List<Int> = emptyList(),
     val chapters: List<ChapterData> = emptyList(),
     val isLoading: Boolean = false,
     val isChaptersLoading: Boolean = false,
@@ -33,15 +45,20 @@ data class MangaDetailUiState(
     val availableLanguages: List<LanguageOption> = emptyList(),
     val mangaStatus: MangaStatus? = null,
     val isSettingStatus: Boolean = false,
+    val isFollowing: Boolean = false,
+    val isTogglingFollow: Boolean = false,
+    val userRating: Int? = null,
+    val isSettingRating: Boolean = false,
     val readChapterIds: Set<String> = emptySet(),
     val lastReadChapterId: String? = null,
     val lastReadChapterTitle: String? = null,
     val sortDescending: Boolean = true,
-    val selectedVolume: String? = null,  // null = "Tất cả", else volume key e.g. "1", "2", ""
-    // MDList integration
+    val selectedVolume: String? = null,
     val userLists: List<MdListData> = emptyList(),
     val isListsLoading: Boolean = false,
-    val listsError: String? = null
+    val listsError: String? = null,
+    val actionMessage: String? = null,
+    val showAuthRequiredDialog: Boolean = false
 )
 
 class MangaDetailViewModel : ViewModel() {
@@ -52,11 +69,20 @@ class MangaDetailViewModel : ViewModel() {
     private var currentMangaId: String? = null
 
     init {
-        // Observe read chapters updates
         ReadingHistoryManager.readChapterIdsFlow
             .onEach { readIds ->
                 _uiState.value = _uiState.value.copy(readChapterIds = readIds)
                 updateLastReadChapter()
+            }
+            .launchIn(viewModelScope)
+
+        TokenManager.isLoggedInFlow
+            .onEach { loggedIn ->
+                _uiState.value = _uiState.value.copy(isLoggedIn = loggedIn)
+                val id = currentMangaId
+                if (loggedIn && id != null && _uiState.value.manga != null) {
+                    loadAuthData(id)
+                }
             }
             .launchIn(viewModelScope)
     }
@@ -65,7 +91,6 @@ class MangaDetailViewModel : ViewModel() {
         val chapters = _uiState.value.chapters
         if (chapters.isEmpty()) return
         val readIds = _uiState.value.readChapterIds
-        // Find the last read chapter from the chapter list (highest index read)
         val lastReadIndex = chapters.indexOfLast { it.id in readIds }
         val lastRead = if (lastReadIndex >= 0) chapters[lastReadIndex] else null
         _uiState.value = _uiState.value.copy(
@@ -77,7 +102,7 @@ class MangaDetailViewModel : ViewModel() {
     fun loadManga(mangaId: String) {
         if (currentMangaId == mangaId && _uiState.value.manga != null) return
         currentMangaId = mangaId
-        _uiState.value = MangaDetailUiState(isLoading = true)
+        _uiState.value = MangaDetailUiState(isLoading = true, isLoggedIn = TokenManager.isLoggedIn())
         viewModelScope.launch {
             val detailResult = MangaRepository.getMangaDetail(mangaId)
             val manga = when (detailResult) {
@@ -90,8 +115,47 @@ class MangaDetailViewModel : ViewModel() {
             }
             _uiState.value = _uiState.value.copy(manga = manga, isLoading = false)
             loadChapters(mangaId, _uiState.value.selectedLanguage.code)
-            loadMangaStatus(mangaId)
             loadStatistics(mangaId)
+            loadRelatedManga(manga)
+            if (TokenManager.isLoggedIn()) {
+                loadAuthData(mangaId)
+            }
+        }
+    }
+
+    private fun loadAuthData(mangaId: String) {
+        loadMangaStatus(mangaId)
+        loadFollowState(mangaId)
+        loadUserRating(mangaId)
+        syncServerReadMarkers(mangaId)
+    }
+
+    private fun syncServerReadMarkers(mangaId: String) {
+        viewModelScope.launch {
+            val res = MangaRepository.getMangaReadMarkers(mangaId)
+            if (res is Result.Success && res.data.isNotEmpty()) {
+                ReadingHistoryManager.markChaptersReadBatch(res.data, mangaId)
+            }
+        }
+    }
+
+    fun loadCovers() {
+        val mangaId = currentMangaId ?: return
+        if (_uiState.value.covers.isNotEmpty() || _uiState.value.isCoversLoading) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isCoversLoading = true)
+            when (val res = MangaRepository.getMangaCovers(mangaId)) {
+                is Result.Success -> {
+                    _uiState.value = _uiState.value.copy(covers = res.data, isCoversLoading = false)
+                }
+                is Result.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isCoversLoading = false,
+                        actionMessage = res.message
+                    )
+                }
+                else -> _uiState.value = _uiState.value.copy(isCoversLoading = false)
+            }
         }
     }
 
@@ -100,6 +164,24 @@ class MangaDetailViewModel : ViewModel() {
             val result = MangaRepository.getMangaStatistics(mangaId)
             if (result is Result.Success) {
                 _uiState.value = _uiState.value.copy(statistics = result.data)
+            }
+        }
+    }
+
+    private fun loadRelatedManga(manga: MangaData) {
+        val relEntries = manga.relationships.filter { it.type == "manga" }
+        if (relEntries.isEmpty()) return
+        val relMap = relEntries.associate { it.id to (it.related ?: "related") }
+        viewModelScope.launch {
+            val result = MangaRepository.getMangaByIds(relEntries.map { it.id })
+            if (result is Result.Success) {
+                val items = result.data.data.map { m ->
+                    RelatedMangaItem(
+                        relationLabel = relationLabel(relMap[m.id]),
+                        manga = m
+                    )
+                }
+                _uiState.value = _uiState.value.copy(relatedManga = items)
             }
         }
     }
@@ -116,16 +198,114 @@ class MangaDetailViewModel : ViewModel() {
         }
     }
 
+    private fun loadFollowState(mangaId: String) {
+        viewModelScope.launch {
+            when (val result = MangaRepository.isFollowingManga(mangaId)) {
+                is Result.Success -> {
+                    _uiState.value = _uiState.value.copy(isFollowing = result.data)
+                }
+                else -> {}
+            }
+        }
+    }
+
+    private fun loadUserRating(mangaId: String) {
+        viewModelScope.launch {
+            when (val result = MangaRepository.getUserMangaRating(mangaId)) {
+                is Result.Success -> {
+                    _uiState.value = _uiState.value.copy(userRating = result.data)
+                }
+                else -> {}
+            }
+        }
+    }
+
+    fun toggleFollow() {
+        val mangaId = currentMangaId ?: return
+        if (!TokenManager.isLoggedIn()) {
+            _uiState.value = _uiState.value.copy(showAuthRequiredDialog = true)
+            return
+        }
+        val targetFollow = !_uiState.value.isFollowing
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isTogglingFollow = true)
+            val result = if (targetFollow) {
+                MangaRepository.followManga(mangaId)
+            } else {
+                MangaRepository.unfollowManga(mangaId)
+            }
+            when (result) {
+                is Result.Success -> {
+                    val currentStats = _uiState.value.statistics
+                    val updatedStats = currentStats?.let {
+                        val delta = if (targetFollow) 1 else -1
+                        it.copy(follows = (it.follows + delta).coerceAtLeast(0))
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        isFollowing = targetFollow,
+                        isTogglingFollow = false,
+                        statistics = updatedStats,
+                        actionMessage = if (targetFollow) "Đã theo dõi truyện" else "Đã bỏ theo dõi truyện"
+                    )
+                }
+                is Result.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isTogglingFollow = false,
+                        actionMessage = result.message
+                    )
+                }
+                else -> {}
+            }
+        }
+    }
+
+    fun setRating(score: Int?) {
+        val mangaId = currentMangaId ?: return
+        if (!TokenManager.isLoggedIn()) {
+            _uiState.value = _uiState.value.copy(showAuthRequiredDialog = true)
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSettingRating = true)
+            val result = if (score != null) {
+                MangaRepository.setMangaRating(mangaId, score)
+            } else {
+                MangaRepository.deleteMangaRating(mangaId)
+            }
+            when (result) {
+                is Result.Success -> {
+                    _uiState.value = _uiState.value.copy(
+                        userRating = score,
+                        isSettingRating = false,
+                        actionMessage = if (score != null) "Đã đánh giá $score/10 ⭐" else "Đã xóa đánh giá"
+                    )
+                    loadStatistics(mangaId)
+                }
+                is Result.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isSettingRating = false,
+                        actionMessage = result.message
+                    )
+                }
+                else -> {}
+            }
+        }
+    }
+
     fun setMangaStatus(status: MangaStatus?) {
         val mangaId = currentMangaId ?: return
+        if (!TokenManager.isLoggedIn()) {
+            _uiState.value = _uiState.value.copy(showAuthRequiredDialog = true)
+            return
+        }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSettingStatus = true)
-            when (MangaRepository.setMangaStatus(mangaId, status?.code)) {
+            when (val result = MangaRepository.setMangaStatus(mangaId, status?.code)) {
                 is Result.Success -> {
                     _uiState.value = _uiState.value.copy(mangaStatus = status, isSettingStatus = false)
                 }
                 is Result.Error -> {
-                    _uiState.value = _uiState.value.copy(isSettingStatus = false)
+                    _uiState.value = _uiState.value.copy(isSettingStatus = false, actionMessage = result.message)
                 }
                 else -> {}
             }
@@ -140,9 +320,7 @@ class MangaDetailViewModel : ViewModel() {
         _uiState.value = _uiState.value.copy(selectedVolume = volume)
     }
 
-    fun setChapterPage(page: Int) {
-        // kept for compatibility, not used with volume pagination
-    }
+    fun setChapterPage(page: Int) {}
 
     fun setLanguage(lang: LanguageOption) {
         val mangaId = currentMangaId ?: return
@@ -151,6 +329,10 @@ class MangaDetailViewModel : ViewModel() {
     }
 
     fun loadUserLists() {
+        if (!TokenManager.isLoggedIn()) {
+            _uiState.value = _uiState.value.copy(showAuthRequiredDialog = true)
+            return
+        }
         _uiState.value = _uiState.value.copy(isListsLoading = true, listsError = null)
         viewModelScope.launch {
             when (val result = MangaRepository.getUserLists()) {
@@ -184,7 +366,6 @@ class MangaDetailViewModel : ViewModel() {
             }
 
             if (result is Result.Success) {
-                // Refresh lists to update the UI (checkboxes)
                 loadUserLists()
             } else if (result is Result.Error) {
                 _uiState.value = _uiState.value.copy(listsError = result.message)
@@ -215,9 +396,62 @@ class MangaDetailViewModel : ViewModel() {
         }
     }
 
-    private fun loadChapters(mangaId: String, langCode: String) {
-        _uiState.value = _uiState.value.copy(isChaptersLoading = true, chaptersError = null)
+    fun dismissAuthRequiredDialog() {
+        _uiState.value = _uiState.value.copy(showAuthRequiredDialog = false)
+    }
+
+    fun clearActionMessage() {
+        _uiState.value = _uiState.value.copy(actionMessage = null)
+    }
+
+    fun promptAuthIfNeeded(): Boolean {
+        if (!TokenManager.isLoggedIn()) {
+            _uiState.value = _uiState.value.copy(showAuthRequiredDialog = true)
+            return true
+        }
+        return false
+    }
+
+    fun markChaptersRead(chapterIds: List<String>) {
+        val mangaId = currentMangaId ?: return
+        if (chapterIds.isEmpty()) return
+        ReadingHistoryManager.markChaptersReadBatch(chapterIds, mangaId)
+        _uiState.value = _uiState.value.copy(actionMessage = "Đã đánh dấu đã đọc ${chapterIds.size} chương")
         viewModelScope.launch {
+            MangaRepository.updateMangaReadMarkersBatch(mangaId = mangaId, readIds = chapterIds)
+        }
+    }
+
+    fun markChaptersUnread(chapterIds: List<String>) {
+        val mangaId = currentMangaId ?: return
+        if (chapterIds.isEmpty()) return
+        ReadingHistoryManager.markChaptersUnreadBatch(chapterIds)
+        _uiState.value = _uiState.value.copy(actionMessage = "Đã đánh dấu chưa đọc ${chapterIds.size} chương")
+        viewModelScope.launch {
+            MangaRepository.updateMangaReadMarkersBatch(mangaId = mangaId, unreadIds = chapterIds)
+        }
+    }
+
+    fun markReadUpTo(targetChapterId: String, ascendingChapters: List<ChapterData>) {
+        val idx = ascendingChapters.indexOfFirst { it.id == targetChapterId }
+        if (idx < 0) return
+        val ids = ascendingChapters.take(idx + 1).map { it.id }
+        markChaptersRead(ids)
+    }
+
+    private fun loadChapters(mangaId: String, langCode: String) {
+        _uiState.value = _uiState.value.copy(
+            isChaptersLoading = true,
+            chaptersError = null,
+            missingChapters = emptyList()
+        )
+        viewModelScope.launch {
+            launch {
+                val aggRes = MangaRepository.getMissingChapters(mangaId, langCode)
+                if (aggRes is Result.Success) {
+                    _uiState.value = _uiState.value.copy(missingChapters = aggRes.data)
+                }
+            }
             val chaptersResult = MangaRepository.getMangaChapters(mangaId, langCode)
             when (chaptersResult) {
                 is Result.Success -> {
@@ -240,5 +474,24 @@ class MangaDetailViewModel : ViewModel() {
                 }
             }
         }
+    }
+
+    private fun relationLabel(code: String?): String = when (code) {
+        "sequel" -> "Phần tiếp theo"
+        "prequel" -> "Phần trước"
+        "spin_off" -> "Ngoại truyện"
+        "side_story" -> "Truyện phụ"
+        "alternate_story" -> "Phiên bản khác"
+        "main_story" -> "Cốt truyện chính"
+        "adapted_from" -> "Chuyển thể từ"
+        "based_on" -> "Dựa trên"
+        "monochrome" -> "Bản đen trắng"
+        "colored" -> "Bản màu"
+        "preserialization" -> "Bản trước khi đăng tạp chí"
+        "serialization" -> "Bản chính thức"
+        "doujinshi" -> "Doujinshi"
+        "same_franchise" -> "Cùng series"
+        "shared_universe" -> "Cùng vũ trụ"
+        else -> "Liên quan"
     }
 }

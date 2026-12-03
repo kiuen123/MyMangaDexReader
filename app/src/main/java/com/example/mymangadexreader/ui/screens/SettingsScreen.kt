@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.*
@@ -56,6 +57,12 @@ fun SettingsScreen(
     var bgIntervalHours by remember { mutableLongStateOf(AppPreferences.backgroundUpdateIntervalHours) }
     var autoDeleteOffline by remember { mutableStateOf(AppPreferences.autoDeleteOfflineAfterRead) }
     var syncReadingMarkers by remember { mutableStateOf(AppPreferences.syncReadingMarkers) }
+    var autoCropBorders by remember { mutableStateOf(AppPreferences.autoCropBorders) }
+    var autoDownloadNew by remember { mutableStateOf(AppPreferences.autoDownloadNewChapters) }
+    var downloadWifiOnly by remember { mutableStateOf(AppPreferences.downloadWifiOnly) }
+    var downloadChargingOnly by remember { mutableStateOf(AppPreferences.downloadChargingOnly) }
+    var appLockEnabled by remember { mutableStateOf(AppPreferences.appLockEnabled) }
+    var hideInRecents by remember { mutableStateOf(AppPreferences.hideInRecents) }
     var cacheSizeBytes by remember { mutableLongStateOf(getCoilCacheSizeBytes(context)) }
     var snackbarMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -84,6 +91,12 @@ fun SettingsScreen(
                 selectedRatings = AppPreferences.contentRatings
                 autoDeleteOffline = AppPreferences.autoDeleteOfflineAfterRead
                 syncReadingMarkers = AppPreferences.syncReadingMarkers
+                autoCropBorders = AppPreferences.autoCropBorders
+                autoDownloadNew = AppPreferences.autoDownloadNewChapters
+                downloadWifiOnly = AppPreferences.downloadWifiOnly
+                downloadChargingOnly = AppPreferences.downloadChargingOnly
+                appLockEnabled = AppPreferences.appLockEnabled
+                hideInRecents = AppPreferences.hideInRecents
                 "Đã khôi phục ${res.getOrNull() ?: 0} mục lịch sử & cài đặt"
             } else {
                 "Khôi phục thất bại: ${res.exceptionOrNull()?.localizedMessage}"
@@ -271,6 +284,15 @@ fun SettingsScreen(
                     }
                 )
                 SettingsSwitchRow(
+                    title = "Tự cắt viền trắng",
+                    subtitle = "Loại bỏ khoảng trắng dư ở mép trang truyện",
+                    checked = autoCropBorders,
+                    onCheckedChange = {
+                        autoCropBorders = it
+                        AppPreferences.autoCropBorders = it
+                    }
+                )
+                SettingsSwitchRow(
                     title = "Đồng bộ đã đọc lên MangaDex",
                     subtitle = "Tự động đánh dấu chương đã đọc trên tài khoản",
                     checked = syncReadingMarkers,
@@ -347,6 +369,33 @@ fun SettingsScreen(
                         AppPreferences.autoDeleteOfflineAfterRead = it
                     }
                 )
+                SettingsSwitchRow(
+                    title = "Tự tải chương mới (Thư viện / MDList)",
+                    subtitle = "Tự động tải chương mới nhất khi kiểm tra nền phát hiện cập nhật",
+                    checked = autoDownloadNew,
+                    onCheckedChange = {
+                        autoDownloadNew = it
+                        AppPreferences.autoDownloadNewChapters = it
+                    }
+                )
+                SettingsSwitchRow(
+                    title = "Chỉ tải khi dùng Wi-Fi",
+                    subtitle = "Tiết kiệm dữ liệu di động khi tải chương",
+                    checked = downloadWifiOnly,
+                    onCheckedChange = {
+                        downloadWifiOnly = it
+                        AppPreferences.downloadWifiOnly = it
+                    }
+                )
+                SettingsSwitchRow(
+                    title = "Chỉ tải khi đang sạc",
+                    subtitle = "Hạn chế hao pin khi tải hàng loạt chương",
+                    checked = downloadChargingOnly,
+                    onCheckedChange = {
+                        downloadChargingOnly = it
+                        AppPreferences.downloadChargingOnly = it
+                    }
+                )
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
@@ -403,6 +452,28 @@ fun SettingsScreen(
                         Text("Nhập JSON")
                     }
                 }
+            }
+
+            // ── Bảo mật & Riêng tư ──
+            SettingsSectionCard(title = "Bảo mật & Riêng tư", icon = Icons.Default.Lock) {
+                SettingsSwitchRow(
+                    title = "Khóa ứng dụng (Vân tay / PIN)",
+                    subtitle = "Yêu cầu xác thực thiết bị khi mở ứng dụng",
+                    checked = appLockEnabled,
+                    onCheckedChange = {
+                        appLockEnabled = it
+                        AppPreferences.appLockEnabled = it
+                    }
+                )
+                SettingsSwitchRow(
+                    title = "Ẩn nội dung trong đa nhiệm",
+                    subtitle = "Che màn hình xem trước và chặn chụp ảnh màn hình (FLAG_SECURE)",
+                    checked = hideInRecents,
+                    onCheckedChange = {
+                        hideInRecents = it
+                        AppPreferences.hideInRecents = it
+                    }
+                )
             }
         }
     }

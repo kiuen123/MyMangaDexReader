@@ -4,10 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.example.mymangadexreader.BuildConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.Authenticator
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Route
 import okhttp3.logging.HttpLoggingInterceptor
@@ -16,34 +19,63 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
 object TokenManager {
-    private const val PREFS_NAME = "auth_prefs"
+    private const val LEGACY_PREFS_NAME = "auth_prefs"
     private const val ENCRYPTED_PREFS_NAME = "auth_prefs_encrypted"
     private const val KEY_USERNAME = "username"
     private const val KEY_PASSWORD = "password"
     private const val KEY_REMEMBER = "remember_login"
+    private const val KEY_CLIENT_ID = "custom_client_id"
+    private const val KEY_CLIENT_SECRET = "custom_client_secret"
 
-    private lateinit var prefs: SharedPreferences
+    private var encryptedPrefs: SharedPreferences? = null
+
+    var isSecureStorageAvailable: Boolean = false
+        private set
+
+    private val _isLoggedInFlow = MutableStateFlow(false)
+    val isLoggedInFlow: StateFlow<Boolean> = _isLoggedInFlow.asStateFlow()
 
     // In-memory only (access token expires ~15 min, no need to persist)
     @Volatile
     var accessToken: String? = null
+        set(value) {
+            field = value
+            _isLoggedInFlow.value = value != null
+        }
+
     @Volatile
     var refreshToken: String? = null
 
-    // Persisted across app restarts
+    // Persisted across app restarts (only when EncryptedSharedPreferences is available)
     var savedUsername: String? = null
         private set
     var savedPassword: String? = null
         private set
     var rememberLogin: Boolean = false
         private set
+    var customClientId: String? = null
+        private set
+    var customClientSecret: String? = null
+        private set
 
     fun init(context: Context) {
-        prefs = createEncryptedPrefs(context) ?: context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        migrateLegacyPrefsIfNeeded(context)
-        rememberLogin = prefs.getBoolean(KEY_REMEMBER, false)
-        savedUsername = prefs.getString(KEY_USERNAME, null)
-        savedPassword = if (rememberLogin) prefs.getString(KEY_PASSWORD, null) else null
+        val prefs = createEncryptedPrefs(context)
+        encryptedPrefs = prefs
+        isSecureStorageAvailable = prefs != null
+        clearOrMigrateLegacyPrefs(context, prefs)
+
+        if (prefs != null) {
+            rememberLogin = prefs.getBoolean(KEY_REMEMBER, false)
+            savedUsername = prefs.getString(KEY_USERNAME, null)
+            savedPassword = if (rememberLogin) prefs.getString(KEY_PASSWORD, null) else null
+            customClientId = prefs.getString(KEY_CLIENT_ID, null)
+            customClientSecret = prefs.getString(KEY_CLIENT_SECRET, null)
+        } else {
+            rememberLogin = false
+            savedUsername = null
+            savedPassword = null
+        }
+        _isLoggedInFlow.value = accessToken != null
     }
 
     private fun createEncryptedPrefs(context: Context): SharedPreferences? {
@@ -63,39 +95,62 @@ object TokenManager {
         }
     }
 
-    private fun migrateLegacyPrefsIfNeeded(context: Context) {
-        if (prefs.contains(KEY_REMEMBER)) return
-        val legacy = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!legacy.contains(KEY_REMEMBER)) return
-        val remember = legacy.getBoolean(KEY_REMEMBER, false)
-        val user = legacy.getString(KEY_USERNAME, null)
-        val pass = if (remember) legacy.getString(KEY_PASSWORD, null) else null
-        prefs.edit()
-            .putBoolean(KEY_REMEMBER, remember)
-            .putString(KEY_USERNAME, user)
-            .putString(KEY_PASSWORD, pass)
-            .apply()
+    private fun clearOrMigrateLegacyPrefs(context: Context, prefs: SharedPreferences?) {
+        val legacy = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        if (legacy.all.isEmpty()) return
+        if (prefs != null && !prefs.contains(KEY_REMEMBER) && legacy.contains(KEY_REMEMBER)) {
+            val remember = legacy.getBoolean(KEY_REMEMBER, false)
+            val user = legacy.getString(KEY_USERNAME, null)
+            val pass = if (remember) legacy.getString(KEY_PASSWORD, null) else null
+            prefs.edit()
+                .putBoolean(KEY_REMEMBER, remember)
+                .putString(KEY_USERNAME, user)
+                .putString(KEY_PASSWORD, pass)
+                .apply()
+        }
+        // Always wipe unencrypted legacy file so plaintext credentials never remain on disk
         legacy.edit().clear().apply()
     }
 
-    /** Persist credentials and remember-me flag after successful login */
+    fun saveClientCredentials(clientId: String, clientSecret: String) {
+        val cleanId = clientId.trim().takeIf { it.isNotEmpty() }
+        val cleanSecret = clientSecret.trim().takeIf { it.isNotEmpty() }
+        customClientId = cleanId
+        customClientSecret = cleanSecret
+        encryptedPrefs?.edit()
+            ?.putString(KEY_CLIENT_ID, cleanId)
+            ?.putString(KEY_CLIENT_SECRET, cleanSecret)
+            ?.apply()
+    }
+
+    fun getEffectiveClientId(): String =
+        customClientId?.takeIf { it.isNotBlank() } ?: BuildConfig.MANGADEX_CLIENT_ID
+
+    fun getEffectiveClientSecret(): String =
+        customClientSecret?.takeIf { it.isNotBlank() } ?: BuildConfig.MANGADEX_CLIENT_SECRET
+
+    fun hasClientConfig(): Boolean =
+        getEffectiveClientId().isNotBlank() && getEffectiveClientSecret().isNotBlank()
+
+    /** Persist credentials and remember-me flag after successful login (encrypted only; never plaintext). */
     fun saveCredentials(username: String, password: String, remember: Boolean) {
         savedUsername = username
-        savedPassword = if (remember) password else null
-        rememberLogin = remember
-        if (::prefs.isInitialized) {
-            prefs.edit()
-                .putString(KEY_USERNAME, username)
-                .putString(KEY_PASSWORD, if (remember) password else null)
-                .putBoolean(KEY_REMEMBER, remember)
-                .apply()
-        }
+        val canPersist = encryptedPrefs != null
+        val effectiveRemember = remember && canPersist
+        savedPassword = if (effectiveRemember) password else null
+        rememberLogin = effectiveRemember
+        encryptedPrefs?.edit()
+            ?.putString(KEY_USERNAME, username)
+            ?.putString(KEY_PASSWORD, if (effectiveRemember) password else null)
+            ?.putBoolean(KEY_REMEMBER, effectiveRemember)
+            ?.apply()
     }
 
     fun isLoggedIn() = accessToken != null
 
-    /** True if remember-me is on and we have full credentials for auto-login */
-    fun hasSavedCredentials() = rememberLogin && savedUsername != null && savedPassword != null
+    /** True if remember-me is on and we have full credentials + client config for auto-login */
+    fun hasSavedCredentials() =
+        rememberLogin && savedUsername != null && savedPassword != null && hasClientConfig()
 
     fun clear() {
         accessToken = null
@@ -103,9 +158,11 @@ object TokenManager {
         savedUsername = null
         savedPassword = null
         rememberLogin = false
-        if (::prefs.isInitialized) {
-            prefs.edit().clear().apply()
-        }
+        encryptedPrefs?.edit()
+            ?.remove(KEY_USERNAME)
+            ?.remove(KEY_PASSWORD)
+            ?.remove(KEY_REMEMBER)
+            ?.apply()
     }
 }
 
@@ -114,7 +171,8 @@ object RetrofitInstance {
     private const val API_BASE_URL = "https://api.mangadex.org/"
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.HEADERS
+        level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.HEADERS
+        else HttpLoggingInterceptor.Level.NONE
     }
 
     private val authOkHttpClient = OkHttpClient.Builder()

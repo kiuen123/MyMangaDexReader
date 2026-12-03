@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Public
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mymangadexreader.data.model.MdListData
+import com.example.mymangadexreader.ui.components.GuestLoginPrompt
 import com.example.mymangadexreader.ui.viewmodel.MdListViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -35,9 +37,54 @@ import com.example.mymangadexreader.ui.viewmodel.MdListViewModel
 fun MdListTab(
     modifier: Modifier = Modifier,
     onMangaClick: (String) -> Unit,
+    onOpenPublicList: (String) -> Unit = {},
+    onLoginClick: () -> Unit = {},
     viewModel: MdListViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var showOpenPublicDialog by remember { mutableStateOf(false) }
+
+    if (showOpenPublicDialog) {
+        OpenPublicMdListDialog(
+            onDismiss = { showOpenPublicDialog = false },
+            onConfirm = { listId ->
+                showOpenPublicDialog = false
+                onOpenPublicList(listId)
+            }
+        )
+    }
+
+    if (!uiState.isLoggedIn) {
+        Column(modifier = modifier.fillMaxSize()) {
+            Surface(color = MaterialTheme.colorScheme.primaryContainer) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "MDLists",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FilledTonalButton(onClick = { showOpenPublicDialog = true }) {
+                        Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Mở list bạn bè")
+                    }
+                }
+            }
+            GuestLoginPrompt(
+                title = "MDLists của tôi",
+                description = "Đăng nhập tài khoản MangaDex để tạo danh sách cá nhân, hoặc nhấn \"Mở list bạn bè\" để xem MDList công khai qua ID/link.",
+                onLoginClick = onLoginClick,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        return
+    }
     var showCreateDialog by remember { mutableStateOf(false) }
     var listToEdit by remember { mutableStateOf<MdListData?>(null) }
     var listToDelete by remember { mutableStateOf<MdListData?>(null) }
@@ -151,6 +198,9 @@ fun MdListTab(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f).padding(start = 4.dp)
                         )
+                        IconButton(onClick = { showOpenPublicDialog = true }) {
+                            Icon(Icons.Default.Link, contentDescription = "Mở MDList công khai")
+                        }
                         IconButton(onClick = { showCreateDialog = true }) {
                             Icon(Icons.Default.Add, contentDescription = "Tạo danh sách")
                         }
@@ -183,7 +233,7 @@ fun MdListTab(
                                     Button(onClick = viewModel::loadLists) { Text("Thử lại") }
                                 }
                             }
-                            uiState.lists.isEmpty() -> {
+                            uiState.lists.isEmpty() && uiState.followedLists.isEmpty() -> {
                                 Column(
                                     modifier = Modifier.align(Alignment.Center),
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -202,14 +252,69 @@ fun MdListTab(
                             }
                             else -> {
                                 LazyColumn(contentPadding = PaddingValues(12.dp)) {
-                                    items(uiState.lists, key = { it.id }) { list ->
-                                        MdListCard(
-                                            list = list,
-                                            onClick = { viewModel.selectList(list) },
-                                            onEdit = { listToEdit = list },
-                                            onDelete = { listToDelete = list }
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
+                                    if (uiState.lists.isNotEmpty()) {
+                                        item {
+                                            Text(
+                                                text = "Danh sách của tôi (${uiState.lists.size})",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(bottom = 8.dp)
+                                            )
+                                        }
+                                        items(uiState.lists, key = { it.id }) { list ->
+                                            MdListCard(
+                                                list = list,
+                                                onClick = { viewModel.selectList(list) },
+                                                onEdit = { listToEdit = list },
+                                                onDelete = { listToDelete = list }
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                        }
+                                    }
+                                    if (uiState.followedLists.isNotEmpty()) {
+                                        item {
+                                            Text(
+                                                text = "MDList đang theo dõi (${uiState.followedLists.size})",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)
+                                            )
+                                        }
+                                        items(uiState.followedLists, key = { "f_${it.id}" }) { list ->
+                                            Card(
+                                                onClick = { onOpenPublicList(list.id) },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(12.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.Public,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = list.attributes.name,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "${list.getMangaCount()} truyện • Đang theo dõi",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                        }
                                     }
                                 }
                             }
@@ -401,6 +506,46 @@ private fun MdListEditDialog(
             ) {
                 Text(if (isEdit) "Lưu" else "Tạo")
             }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Hủy") }
+        }
+    )
+}
+
+@Composable
+private fun OpenPublicMdListDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var input by remember { mutableStateOf("") }
+    val extractedId = remember(input) { MdListLinkParser.extractListId(input) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Mở MDList công khai") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Dán đường dẫn mangadex.org/list/... hoặc nhập UUID danh sách công khai.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text("Link hoặc ID danh sách") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = input.isNotBlank() && extractedId == null
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { extractedId?.let(onConfirm) },
+                enabled = extractedId != null
+            ) { Text("Mở") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Hủy") }

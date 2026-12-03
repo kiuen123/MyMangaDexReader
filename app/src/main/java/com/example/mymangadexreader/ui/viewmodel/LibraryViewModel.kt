@@ -2,6 +2,8 @@ package com.example.mymangadexreader.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.mymangadexreader.data.ReadingHistoryManager
+import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MangaStatus
 import com.example.mymangadexreader.data.repository.MangaRepository
@@ -9,21 +11,27 @@ import com.example.mymangadexreader.data.repository.Result
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 data class LibraryUiState(
+    val isLoggedIn: Boolean = TokenManager.isLoggedIn(),
     val statusMap: Map<String, String> = emptyMap(),      // mangaId -> statusCode
-    val selectedStatus: MangaStatus = MangaStatus.READING,
+    val followedManga: List<MangaData> = emptyList(),
+    val selectedStatus: MangaStatus? = MangaStatus.READING, // null = Đang theo dõi
     val mangaList: List<MangaData> = emptyList(),
     val isLoadingStatuses: Boolean = false,
     val isLoadingManga: Boolean = false,
+    val isSyncingReadMarkers: Boolean = false,
+    val actionMessage: String? = null,
     val error: String? = null
 ) {
     /** IDs for the currently selected status */
     val selectedIds: List<String>
-        get() = statusMap.entries
-            .filter { it.value == selectedStatus.code }
-            .map { it.key }
+        get() = selectedStatus?.let { st ->
+            statusMap.entries.filter { it.value == st.code }.map { it.key }
+        } ?: emptyList()
 
     /** Count per status for badge display */
     fun countFor(status: MangaStatus) = statusMap.values.count { it == status.code }
@@ -35,24 +43,44 @@ class LibraryViewModel : ViewModel() {
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
     init {
-        loadLibrary()
+        TokenManager.isLoggedInFlow
+            .onEach { loggedIn ->
+                _uiState.value = _uiState.value.copy(isLoggedIn = loggedIn)
+                if (loggedIn) {
+                    loadLibrary()
+                } else {
+                    _uiState.value = LibraryUiState(isLoggedIn = false)
+                }
+            }
+            .launchIn(viewModelScope)
     }
 
     fun loadLibrary() {
+        if (!TokenManager.isLoggedIn()) {
+            _uiState.value = LibraryUiState(isLoggedIn = false)
+            return
+        }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoadingStatuses = true, error = null)
-            when (val result = MangaRepository.getMangaStatuses()) {
+            val statusResult = MangaRepository.getMangaStatuses()
+            val followedResult = MangaRepository.getFollowedManga()
+
+            when (statusResult) {
                 is Result.Success -> {
+                    val followed = (followedResult as? Result.Success)?.data ?: _uiState.value.followedManga
                     _uiState.value = _uiState.value.copy(
-                        statusMap = result.data,
+                        statusMap = statusResult.data,
+                        followedManga = followed,
                         isLoadingStatuses = false
                     )
-                    loadMangaForCurrentStatus()
+                    loadMangaForCurrentSelection()
+                    val allIds = (statusResult.data.keys + followed.map { it.id }).distinct()
+                    syncBatchReadMarkers(allIds, showToast = false)
                 }
                 is Result.Error -> {
                     _uiState.value = _uiState.value.copy(
                         isLoadingStatuses = false,
-                        error = result.message
+                        error = statusResult.message
                     )
                 }
                 else -> {}
@@ -60,16 +88,62 @@ class LibraryViewModel : ViewModel() {
         }
     }
 
-    fun selectStatus(status: MangaStatus) {
+    fun syncReadMarkersNow() {
+        val allIds = (_uiState.value.statusMap.keys + _uiState.value.followedManga.map { it.id }).distinct()
+        if (allIds.isEmpty()) return
+        syncBatchReadMarkers(allIds, showToast = true)
+    }
+
+    private fun syncBatchReadMarkers(mangaIds: List<String>, showToast: Boolean) {
+        if (mangaIds.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSyncingReadMarkers = true)
+            when (val res = MangaRepository.getBatchMangaReadMarkers(mangaIds)) {
+                is Result.Success -> {
+                    var totalMerged = 0
+                    res.data.forEach { (mangaId, chapterIds) ->
+                        if (chapterIds.isNotEmpty()) {
+                            ReadingHistoryManager.markChaptersReadBatch(chapterIds, mangaId)
+                            totalMerged += chapterIds.size
+                        }
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        isSyncingReadMarkers = false,
+                        actionMessage = if (showToast) "Đã đồng bộ $totalMerged dấu đã đọc" else null
+                    )
+                }
+                is Result.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isSyncingReadMarkers = false,
+                        actionMessage = if (showToast) res.message else null
+                    )
+                }
+                else -> _uiState.value = _uiState.value.copy(isSyncingReadMarkers = false)
+            }
+        }
+    }
+
+    fun selectStatus(status: MangaStatus?) {
         if (_uiState.value.selectedStatus == status) return
         _uiState.value = _uiState.value.copy(
             selectedStatus = status,
             mangaList = emptyList()
         )
-        loadMangaForCurrentStatus()
+        loadMangaForCurrentSelection()
     }
 
-    private fun loadMangaForCurrentStatus() {
+    fun clearActionMessage() {
+        _uiState.value = _uiState.value.copy(actionMessage = null)
+    }
+
+    private fun loadMangaForCurrentSelection() {
+        if (_uiState.value.selectedStatus == null) {
+            _uiState.value = _uiState.value.copy(
+                mangaList = _uiState.value.followedManga,
+                isLoadingManga = false
+            )
+            return
+        }
         val ids = _uiState.value.selectedIds
         if (ids.isEmpty()) {
             _uiState.value = _uiState.value.copy(mangaList = emptyList(), isLoadingManga = false)
@@ -95,4 +169,3 @@ class LibraryViewModel : ViewModel() {
         }
     }
 }
-

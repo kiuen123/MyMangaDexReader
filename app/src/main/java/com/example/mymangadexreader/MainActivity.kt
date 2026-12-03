@@ -1,48 +1,198 @@
 package com.example.mymangadexreader
 
+import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.getValue
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.DownloadManager
 import com.example.mymangadexreader.data.LanguagePreference
+import com.example.mymangadexreader.data.MangaReaderSettingsManager
+import com.example.mymangadexreader.data.NetworkMonitor
+import com.example.mymangadexreader.data.OfflineCacheManager
 import com.example.mymangadexreader.data.ReadingHistoryManager
+import com.example.mymangadexreader.data.ReadingStatsManager
+import com.example.mymangadexreader.data.SearchFilterManager
 import com.example.mymangadexreader.data.UpdateNotificationManager
 import com.example.mymangadexreader.data.api.TokenManager
+import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.worker.ChapterUpdateWorker
 import com.example.mymangadexreader.navigation.AppNavGraph
+import com.example.mymangadexreader.ui.screens.MdListLinkParser
 import com.example.mymangadexreader.ui.theme.MyMangaDexReaderTheme
 import com.example.mymangadexreader.ui.theme.ThemePreference
+import com.example.mymangadexreader.widget.ContinueReadingWidget
+import com.example.mymangadexreader.widget.UpdatesWidget
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+@AndroidEntryPoint
+class MainActivity : FragmentActivity() {
+
+    private var isUnlockedState = mutableStateOf(true)
+    private var pendingListIdState = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
         TokenManager.init(applicationContext)
         AppPreferences.init(applicationContext)
         LanguagePreference.init()
         ThemePreference.init()
         ReadingHistoryManager.init(applicationContext)
+        ReadingStatsManager.init(applicationContext)
         DownloadManager.init(applicationContext)
+        MangaReaderSettingsManager.init(applicationContext)
+        OfflineCacheManager.init(applicationContext)
+        NetworkMonitor.init(applicationContext)
         UpdateNotificationManager.init(applicationContext)
+        SearchFilterManager.init(applicationContext)
         ChapterUpdateWorker.schedule(
             applicationContext,
             AppPreferences.backgroundUpdatesEnabled,
             AppPreferences.backgroundUpdateIntervalHours
         )
-        enableEdgeToEdge()
-        setContent {
-            val themeMode by ThemePreference.themeModeFlow.collectAsStateWithLifecycle()
-            MyMangaDexReaderTheme(themeMode = themeMode) {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    AppNavGraph()
+
+        if (AppPreferences.appLockEnabled) {
+            isUnlockedState.value = false
+            promptBiometricUnlock()
+        }
+
+        if (TokenManager.hasSavedCredentials() && !TokenManager.isLoggedIn()) {
+            lifecycleScope.launch {
+                val ok = MangaRepository.tryAutoLoginIfSaved()
+                if (ok) {
+                    UpdateNotificationManager.checkForUpdates(applicationContext)
                 }
             }
         }
+
+        enableEdgeToEdge()
+        setContent {
+            val themeMode by ThemePreference.themeModeFlow.collectAsStateWithLifecycle()
+            val hideInRecents by AppPreferences.hideInRecentsFlow.collectAsStateWithLifecycle()
+            val isUnlocked by isUnlockedState
+
+            LaunchedEffect(hideInRecents) {
+                if (hideInRecents) {
+                    window.setFlags(
+                        WindowManager.LayoutParams.FLAG_SECURE,
+                        WindowManager.LayoutParams.FLAG_SECURE
+                    )
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+
+            MyMangaDexReaderTheme(themeMode = themeMode) {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    if (isUnlocked) {
+                        val pendingListId by pendingListIdState
+                        AppNavGraph(
+                            pendingListId = pendingListId,
+                            onConsumePendingListId = { pendingListIdState.value = null }
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(64.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Ứng dụng đang được khóa",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Xác thực vân tay hoặc PIN thiết bị để tiếp tục.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Button(onClick = { promptBiometricUnlock() }) {
+                                    Text("Mở khóa")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        val data = intent?.data?.toString() ?: return
+        val listId = MdListLinkParser.extractListId(data)
+        if (listId != null) {
+            pendingListIdState.value = listId
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        lifecycleScope.launch {
+            runCatching {
+                ContinueReadingWidget().updateAll(applicationContext)
+                UpdatesWidget().updateAll(applicationContext)
+            }
+        }
+    }
+
+    private fun promptBiometricUnlock() {
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val manager = BiometricManager.from(this)
+        if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            isUnlockedState.value = true
+            return
+        }
+
+        val executor = ContextCompat.getMainExecutor(this)
+        val prompt = BiometricPrompt(
+            this,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    isUnlockedState.value = true
+                }
+            }
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Mở khóa MangaDex Reader")
+            .setSubtitle("Xác thực để truy cập ứng dụng")
+            .setAllowedAuthenticators(authenticators)
+            .build()
+        prompt.authenticate(info)
     }
 }

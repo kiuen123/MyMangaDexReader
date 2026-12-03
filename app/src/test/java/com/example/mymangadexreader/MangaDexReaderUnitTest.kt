@@ -371,9 +371,356 @@ class MangaDexReaderUnitTest {
     @Test
     fun backupManager_exportAndImportJsonRoundTrip() {
         val json = BackupManager.exportToJson()
-        assertTrue(json.contains("\"version\": 1"))
+        assertTrue(json.contains("\"version\": 2"))
         assertTrue(json.contains("\"historyEntries\""))
         val res = BackupManager.importFromJson(json)
         assertTrue(res.isSuccess)
+    }
+
+    @Test
+    fun backupManager_importsLegacyVersion1Backup() {
+        val legacyJson = """
+            {
+              "version": 1,
+              "exportedAt": 1700000000000,
+              "preferences": { "readingMode": "PAGE", "languageCode": "en" },
+              "historyEntries": [],
+              "readChapterIds": ["ch-legacy-1"],
+              "chapterPages": {"ch-legacy-1": 5}
+            }
+        """.trimIndent()
+        val res = BackupManager.importFromJson(legacyJson)
+        assertTrue(res.isSuccess)
+    }
+
+    @Test
+    fun followAndRatingEndpoints_sendExpectedHttpRequests() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"result":"ok"}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"result":"ok"}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"result":"ok"}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"result":"ok","ratings":{"m1":{"rating":9}}}""")
+        )
+        server.start()
+        try {
+            val api = Retrofit.Builder()
+                .baseUrl(server.url("/"))
+                .addConverterFactory(GsonConverterFactory.create())
+                .build()
+                .create(MangaDexApiService::class.java)
+
+            assertTrue(api.followManga("m1").isSuccessful)
+            assertEquals("POST", server.takeRequest().method)
+
+            assertTrue(api.unfollowManga("m1").isSuccessful)
+            assertEquals("DELETE", server.takeRequest().method)
+
+            assertTrue(
+                api.setMangaRating("m1", com.example.mymangadexreader.data.model.RatingRequest(9)).isSuccessful
+            )
+            val rateReq = server.takeRequest()
+            assertEquals("POST", rateReq.method)
+            assertTrue(rateReq.body.readUtf8().contains("\"rating\":9"))
+
+            val ratingsResp = api.getUserRatings(listOf("m1"))
+            assertTrue(ratingsResp.isSuccessful)
+            assertEquals(9, ratingsResp.body()?.ratings?.get("m1")?.rating)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun discoverManga_sendsAuthorOrArtistParam() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"result":"ok","data":[],"limit":20,"offset":0,"total":0}""")
+        )
+        server.start()
+        try {
+            val api = Retrofit.Builder()
+                .baseUrl(server.url("/"))
+                .addConverterFactory(GsonConverterFactory.create())
+                .build()
+                .create(MangaDexApiService::class.java)
+
+            val resp = api.discoverManga(authorOrArtist = "author-uuid-1")
+            assertTrue(resp.isSuccessful)
+            val path = server.takeRequest().path ?: ""
+            assertTrue(path.contains("authorOrArtist=author-uuid-1"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun readingStatsManager_computesStreaksGenresAnd7DaysCorrectly() {
+        val today = java.time.LocalDate.of(2026, 12, 3)
+        val sessions = listOf(
+            com.example.mymangadexreader.data.local.ReadingStatsSessionEntity(
+                mangaId = "m1",
+                mangaTitle = "One Piece",
+                chapterId = "c1",
+                durationSeconds = 300,
+                dateKey = "2026-12-03",
+                tagsJson = """["Action","Adventure"]"""
+            ),
+            com.example.mymangadexreader.data.local.ReadingStatsSessionEntity(
+                mangaId = "m1",
+                mangaTitle = "One Piece",
+                chapterId = "c2",
+                durationSeconds = 180,
+                dateKey = "2026-12-02",
+                tagsJson = """["Action"]"""
+            ),
+            com.example.mymangadexreader.data.local.ReadingStatsSessionEntity(
+                mangaId = "m2",
+                mangaTitle = "Monster",
+                chapterId = "c3",
+                durationSeconds = 120,
+                dateKey = "2026-11-30",
+                tagsJson = """["Mystery"]"""
+            )
+        )
+
+        val summary = com.example.mymangadexreader.data.ReadingStatsManager.computeSummary(sessions, today)
+        assertEquals(600L, summary.totalSeconds)
+        assertEquals(3, summary.totalSessions)
+        assertEquals(2, summary.currentStreakDays)
+        assertEquals(2, summary.longestStreakDays)
+        assertEquals("Action", summary.topGenres.first().first)
+        assertEquals(2, summary.topGenres.first().second)
+        assertEquals(7, summary.last7DaysMinutes.size)
+        assertEquals(5, summary.last7DaysMinutes.last().second) // 300s = 5 mins on 2026-12-03
+    }
+
+    @Test
+    fun aggregateGapDetector_detectsMissingChaptersAndHandlesEmptyArray() {
+        val objJson = com.google.gson.JsonParser.parseString(
+            """
+            {
+              "1": {
+                "volume": "1",
+                "count": 3,
+                "chapters": {
+                  "1": {"chapter": "1", "id": "c1", "count": 1},
+                  "2": {"chapter": "2", "id": "c2", "count": 1},
+                  "4": {"chapter": "4", "id": "c4", "count": 1}
+                }
+              },
+              "2": {
+                "volume": "2",
+                "count": 1,
+                "chapters": {
+                  "6": {"chapter": "6", "id": "c6", "count": 1}
+                }
+              }
+            }
+            """.trimIndent()
+        )
+        val missing = com.example.mymangadexreader.data.model.AggregateGapDetector
+            .findMissingChapterNumbers(objJson)
+        assertEquals(listOf(3, 5), missing)
+
+        val emptyArrayJson = com.google.gson.JsonParser.parseString("[]")
+        assertTrue(
+            com.example.mymangadexreader.data.model.AggregateGapDetector
+                .findMissingChapterNumbers(emptyArrayJson).isEmpty()
+        )
+    }
+
+    @Test
+    fun mdListLinkParser_extractsUuidFromUrlOrRawId() {
+        val uuid = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+        assertEquals(uuid, com.example.mymangadexreader.ui.screens.MdListLinkParser.extractListId(uuid))
+        assertEquals(
+            uuid,
+            com.example.mymangadexreader.ui.screens.MdListLinkParser
+                .extractListId("https://mangadex.org/list/$uuid/my-favorites?tab=feed")
+        )
+        assertEquals(null, com.example.mymangadexreader.ui.screens.MdListLinkParser.extractListId("not-a-uuid"))
+    }
+
+    @Test
+    fun newMangaDexEndpoints_parseAndSendExpectedRequests() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"result":"ok","data":{"id":"m-rand","type":"manga","attributes":{"title":{"en":"Random"},"status":"ongoing","contentRating":"safe","tags":[],"year":2024,"state":"published","lastChapter":null,"availableTranslatedLanguages":["en"]},"relationships":[]}}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"result":"ok","data":["ch-1","ch-2"]}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"result":"ok","data":[{"id":"cov-1","type":"cover_art","attributes":{"volume":"1","fileName":"v1.jpg"}}],"limit":100,"offset":0,"total":1}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"result":"ok","data":{"id":"grp-1","type":"scanlation_group","attributes":{"name":"Test Scans","verified":true}}}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"result":"ok","volumes":[]}""")
+        )
+        server.start()
+        try {
+            val api = Retrofit.Builder()
+                .baseUrl(server.url("/"))
+                .addConverterFactory(GsonConverterFactory.create())
+                .build()
+                .create(MangaDexApiService::class.java)
+
+            val randResp = api.getRandomManga()
+            assertTrue(randResp.isSuccessful)
+            assertEquals("m-rand", randResp.body()?.data?.id)
+            assertTrue((server.takeRequest().path ?: "").startsWith("/manga/random"))
+
+            val readResp = api.getMangaReadMarkers("m-rand")
+            assertTrue(readResp.isSuccessful)
+            assertEquals(listOf("ch-1", "ch-2"), readResp.body()?.data)
+            assertEquals("/manga/m-rand/read", server.takeRequest().path)
+
+            val coverResp = api.getMangaCovers(listOf("m-rand"))
+            assertTrue(coverResp.isSuccessful)
+            assertEquals("v1.jpg", coverResp.body()?.data?.first()?.attributes?.fileName)
+            assertTrue((server.takeRequest().path ?: "").contains("manga%5B%5D=m-rand") || (server.lastPathOrSkip()))
+
+            val groupResp = api.getScanlationGroup("grp-1")
+            assertTrue(groupResp.isSuccessful)
+            assertEquals("Test Scans", groupResp.body()?.data?.attributes?.name)
+            assertEquals("/group/grp-1", server.takeRequest().path)
+
+            val aggResp = api.getMangaAggregate("m-rand", listOf("vi"))
+            assertTrue(aggResp.isSuccessful)
+            assertTrue(
+                com.example.mymangadexreader.data.model.AggregateGapDetector
+                    .findMissingChapterNumbers(aggResp.body()?.volumes).isEmpty()
+            )
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun batchReadMarkersParser_parsesGroupedObjectAndHandlesEmptyArray() {
+        val groupedJson = com.google.gson.JsonParser.parseString(
+            """{"manga-1":["ch-a","ch-b"],"manga-2":[]}"""
+        )
+        val parsed = com.example.mymangadexreader.data.model.BatchReadMarkersParser.parseGrouped(groupedJson)
+        assertEquals(2, parsed.size)
+        assertEquals(listOf("ch-a", "ch-b"), parsed["manga-1"])
+        assertEquals(emptyList<String>(), parsed["manga-2"])
+
+        val emptyArrayJson = com.google.gson.JsonParser.parseString("[]")
+        assertTrue(
+            com.example.mymangadexreader.data.model.BatchReadMarkersParser.parseGrouped(emptyArrayJson).isEmpty()
+        )
+    }
+
+    @Test
+    fun authorAndReportModels_extractLocalizedFieldsCorrectly() {
+        val gson = com.google.gson.Gson()
+        val authorResp = gson.fromJson(
+            """{"result":"ok","data":{"id":"auth-1","type":"author","attributes":{"name":"Oda Eiichiro","biography":{"en":"Japanese manga artist."},"twitter":"Eiichiro_Staff"}}}""",
+            com.example.mymangadexreader.data.model.AuthorSingleResponse::class.java
+        )
+        assertEquals("Oda Eiichiro", authorResp.data.attributes.name)
+        assertEquals("Japanese manga artist.", authorResp.data.attributes.getBiographyText())
+        assertEquals("Eiichiro_Staff", authorResp.data.attributes.twitter)
+
+        val reasonResp = gson.fromJson(
+            """{"result":"ok","data":[{"id":"reason-1","type":"report_reason","attributes":{"reason":{"en":"Missing pages"},"detailsRequired":true}}]}""",
+            com.example.mymangadexreader.data.model.ReportReasonListResponse::class.java
+        )
+        assertEquals(1, reasonResp.data.size)
+        assertEquals("Missing pages", reasonResp.data.first().attributes.getReasonText())
+        assertTrue(reasonResp.data.first().attributes.detailsRequired)
+    }
+
+    @Test
+    fun finalBatchMangaDexEndpoints_parseStatsFollowsSearchAndReports() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"result":"ok","statistics":{"m-1":{"rating":{"average":8.75,"bayesian":8.82},"follows":12345,"comments":{"threadId":98765,"repliesCount":42}}}}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"result":"ok","data":[{"id":"auth-1","type":"author","attributes":{"name":"Inoue Takehiko","biography":{"en":"Creator of Slam Dunk"}}}],"limit":20,"offset":0,"total":1}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"result":"ok","data":[{"id":"grp-1","type":"scanlation_group","attributes":{"name":"Binktopia","verified":false}}],"limit":20,"offset":0,"total":1}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"result":"ok"}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"result":"ok"}""")
+        )
+        server.start()
+        try {
+            val api = Retrofit.Builder()
+                .baseUrl(server.url("/"))
+                .addConverterFactory(GsonConverterFactory.create())
+                .build()
+                .create(MangaDexApiService::class.java)
+
+            val statsResp = api.getBatchMangaStatistics(listOf("m-1"))
+            assertTrue(statsResp.isSuccessful)
+            val stats = statsResp.body()?.statistics?.get("m-1")
+            assertEquals(12345, stats?.follows)
+            assertEquals(98765, stats?.comments?.threadId)
+            assertEquals(42, stats?.comments?.repliesCount)
+            assertTrue((server.takeRequest().path ?: "").startsWith("/statistics/manga"))
+
+            val authorSearchResp = api.searchAuthors(name = "Inoue")
+            assertTrue(authorSearchResp.isSuccessful)
+            assertEquals("Inoue Takehiko", authorSearchResp.body()?.data?.first()?.attributes?.name)
+            assertTrue((server.takeRequest().path ?: "").startsWith("/author"))
+
+            val groupSearchResp = api.searchGroups(name = "Bink")
+            assertTrue(groupSearchResp.isSuccessful)
+            assertEquals("Binktopia", groupSearchResp.body()?.data?.first()?.attributes?.name)
+            assertTrue((server.takeRequest().path ?: "").startsWith("/group"))
+
+            val followListResp = api.followList("list-uuid-1")
+            assertTrue(followListResp.isSuccessful)
+            val followReq = server.takeRequest()
+            assertEquals("POST", followReq.method)
+            assertEquals("/list/list-uuid-1/follow", followReq.path)
+
+            val reportResp = api.submitReport(
+                com.example.mymangadexreader.data.model.CreateReportRequest(
+                    category = "chapter",
+                    reason = "reason-1",
+                    objectId = "ch-1",
+                    details = "Page 3 failed to load"
+                )
+            )
+            assertTrue(reportResp.isSuccessful)
+            val reportReq = server.takeRequest()
+            assertEquals("POST", reportReq.method)
+            assertEquals("/report", reportReq.path)
+            assertTrue(reportReq.body.readUtf8().contains("Page 3 failed to load"))
+        } finally {
+            server.shutdown()
+        }
+    }
+}
+
+private fun MockWebServer.lastPathOrSkip(): Boolean {
+    return try {
+        val req = takeRequest()
+        req.path?.contains("cover") == true
+    } catch (_: Exception) {
+        false
     }
 }

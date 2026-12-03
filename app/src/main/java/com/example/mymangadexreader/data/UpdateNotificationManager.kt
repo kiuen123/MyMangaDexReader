@@ -17,6 +17,7 @@ import com.example.mymangadexreader.R
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
+import com.example.mymangadexreader.data.worker.ChapterDownloadWorker
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,9 +79,40 @@ object UpdateNotificationManager {
             when (val result = MangaRepository.getTrackedMangaUpdates()) {
                 is Result.Success -> {
                     val mangaList = result.data.map { it.manga }
-                    processFetchedManga(mangaList, context)
+                    val newlyUpdated = processFetchedManga(mangaList, context)
+                    if (newlyUpdated.isNotEmpty() && AppPreferences.autoDownloadNewChapters) {
+                        autoDownloadLatestChapters(context, newlyUpdated)
+                    }
                 }
                 else -> {}
+            }
+        }
+    }
+
+    private suspend fun autoDownloadLatestChapters(context: Context, updatedManga: List<MangaData>) {
+        DownloadManager.init(context)
+        ReadingHistoryManager.init(context)
+        val langCode = AppPreferences.languageCode
+        updatedManga.take(5).forEach { manga ->
+            val chaptersRes = MangaRepository.getMangaChapters(manga.id, langCode)
+            if (chaptersRes is Result.Success) {
+                val latest = chaptersRes.data.data
+                    .sortedByDescending { it.attributes.chapter?.toFloatOrNull() ?: -1f }
+                    .firstOrNull()
+                    ?: return@forEach
+                if (!ReadingHistoryManager.isChapterRead(latest.id) &&
+                    !DownloadManager.isChapterDownloaded(latest.id) &&
+                    latest.id !in DownloadManager.downloadingIdsFlow.value
+                ) {
+                    ChapterDownloadWorker.enqueue(
+                        context = context,
+                        chapterId = latest.id,
+                        chapterTitle = latest.attributes.getDisplayTitle(),
+                        mangaId = manga.id,
+                        mangaTitle = manga.attributes.getTitle(),
+                        dataSaver = AppPreferences.dataSaver
+                    )
+                }
             }
         }
     }

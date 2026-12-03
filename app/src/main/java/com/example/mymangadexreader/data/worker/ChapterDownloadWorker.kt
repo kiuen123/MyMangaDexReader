@@ -9,8 +9,10 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.DownloadManager
+import com.example.mymangadexreader.data.DownloadStatus
 import com.example.mymangadexreader.data.DownloadedChapterInfo
 import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.repository.MangaRepository
@@ -42,16 +44,34 @@ class ChapterDownloadWorker(
         AppPreferences.init(applicationContext)
         DownloadManager.init(applicationContext)
 
-        DownloadManager.markDownloading(chapterId, true)
+        DownloadManager.updateDownloadProgress(
+            chapterId = chapterId,
+            mangaId = mangaId,
+            mangaTitle = mangaTitle,
+            chapterTitle = chapterTitle,
+            downloadedPages = 0,
+            totalPages = 0,
+            status = DownloadStatus.DOWNLOADING
+        )
+
         val targetDir = DownloadManager.chapterDir(chapterId)
         val tempDir = File(applicationContext.cacheDir, "dl_tmp_$chapterId").apply {
-            deleteRecursively()
-            mkdirs()
+            if (!exists()) mkdirs()
         }
 
         return try {
             val pagesResult = MangaRepository.getChapterPages(chapterId)
             if (pagesResult !is RepoResult.Success) {
+                DownloadManager.updateDownloadProgress(
+                    chapterId = chapterId,
+                    mangaId = mangaId,
+                    mangaTitle = mangaTitle,
+                    chapterTitle = chapterTitle,
+                    downloadedPages = 0,
+                    totalPages = 0,
+                    status = DownloadStatus.FAILED,
+                    errorMessage = (pagesResult as? RepoResult.Error)?.message ?: "Không lấy được danh sách trang"
+                )
                 return Result.retry()
             }
             val atHome = pagesResult.data
@@ -65,24 +85,61 @@ class ChapterDownloadWorker(
             } else {
                 "data"
             }
-            if (files.isEmpty()) return Result.failure()
+            if (files.isEmpty()) {
+                DownloadManager.updateDownloadProgress(
+                    chapterId = chapterId,
+                    mangaId = mangaId,
+                    mangaTitle = mangaTitle,
+                    chapterTitle = chapterTitle,
+                    downloadedPages = 0,
+                    totalPages = 0,
+                    status = DownloadStatus.FAILED,
+                    errorMessage = "Chương không có trang nào"
+                )
+                return Result.failure()
+            }
 
             var totalBytes = 0L
             files.forEachIndexed { index, fileName ->
-                if (isStopped) return Result.retry()
-                val url = "${atHome.baseUrl}/$qualityPath/${atHome.chapter.hash}/$fileName"
-                val request = Request.Builder().url(url).build()
-                downloadClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IllegalStateException("HTTP ${response.code}")
-                    }
-                    val body = response.body ?: throw IllegalStateException("Empty body")
-                    val outFile = File(tempDir, String.format(Locale.US, "page_%04d.img", index))
-                    outFile.outputStream().use { out ->
-                        body.byteStream().copyTo(out)
-                    }
-                    totalBytes += outFile.length()
+                if (isStopped) {
+                    DownloadManager.updateDownloadProgress(
+                        chapterId = chapterId,
+                        mangaId = mangaId,
+                        mangaTitle = mangaTitle,
+                        chapterTitle = chapterTitle,
+                        downloadedPages = index,
+                        totalPages = files.size,
+                        status = DownloadStatus.PAUSED
+                    )
+                    return Result.retry()
                 }
+                val outFile = File(tempDir, String.format(Locale.US, "page_%04d.img", index))
+                if (outFile.exists() && outFile.length() > 0L) {
+                    totalBytes += outFile.length()
+                } else {
+                    val url = "${atHome.baseUrl}/$qualityPath/${atHome.chapter.hash}/$fileName"
+                    val request = Request.Builder().url(url).build()
+                    downloadClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            throw IllegalStateException("HTTP ${response.code}")
+                        }
+                        val body = response.body ?: throw IllegalStateException("Empty body")
+                        outFile.outputStream().use { out ->
+                            body.byteStream().copyTo(out)
+                        }
+                        totalBytes += outFile.length()
+                    }
+                }
+                setProgress(workDataOf(KEY_PROGRESS_DONE to (index + 1), KEY_PROGRESS_TOTAL to files.size))
+                DownloadManager.updateDownloadProgress(
+                    chapterId = chapterId,
+                    mangaId = mangaId,
+                    mangaTitle = mangaTitle,
+                    chapterTitle = chapterTitle,
+                    downloadedPages = index + 1,
+                    totalPages = files.size,
+                    status = DownloadStatus.DOWNLOADING
+                )
             }
 
             targetDir.deleteRecursively()
@@ -90,6 +147,7 @@ class ChapterDownloadWorker(
             tempDir.listFiles()?.forEach { file ->
                 file.copyTo(File(targetDir, file.name), overwrite = true)
             }
+            tempDir.deleteRecursively()
 
             DownloadManager.saveMetadata(
                 DownloadedChapterInfo(
@@ -102,11 +160,20 @@ class ChapterDownloadWorker(
                 )
             )
             Result.success()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (!isStopped) {
+                DownloadManager.updateDownloadProgress(
+                    chapterId = chapterId,
+                    mangaId = mangaId,
+                    mangaTitle = mangaTitle,
+                    chapterTitle = chapterTitle,
+                    downloadedPages = 0,
+                    totalPages = 0,
+                    status = DownloadStatus.FAILED,
+                    errorMessage = e.localizedMessage ?: "Lỗi tải xuống"
+                )
+            }
             Result.retry()
-        } finally {
-            tempDir.deleteRecursively()
-            DownloadManager.markDownloading(chapterId, false)
         }
     }
 
@@ -116,6 +183,10 @@ class ChapterDownloadWorker(
         private const val KEY_MANGA_ID = "manga_id"
         private const val KEY_MANGA_TITLE = "manga_title"
         private const val KEY_DATA_SAVER = "data_saver"
+        const val KEY_PROGRESS_DONE = "downloaded"
+        const val KEY_PROGRESS_TOTAL = "total"
+
+        private fun uniqueWorkName(chapterId: String) = "download_chapter_$chapterId"
 
         fun enqueue(
             context: Context,
@@ -123,8 +194,14 @@ class ChapterDownloadWorker(
             chapterTitle: String,
             mangaId: String,
             mangaTitle: String,
-            dataSaver: Boolean
+            dataSaver: Boolean,
+            wifiOnly: Boolean = AppPreferences.downloadWifiOnly,
+            chargingOnly: Boolean = AppPreferences.downloadChargingOnly,
+            replaceExisting: Boolean = false
         ) {
+            DownloadManager.init(context)
+            DownloadManager.markQueued(chapterId, mangaId, mangaTitle, chapterTitle)
+
             val data = Data.Builder()
                 .putString(KEY_CHAPTER_ID, chapterId)
                 .putString(KEY_CHAPTER_TITLE, chapterTitle)
@@ -134,7 +211,8 @@ class ChapterDownloadWorker(
                 .build()
 
             val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                .setRequiresCharging(chargingOnly)
                 .build()
 
             val request = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
@@ -143,10 +221,37 @@ class ChapterDownloadWorker(
                 .build()
 
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-                "download_chapter_$chapterId",
-                ExistingWorkPolicy.KEEP,
+                uniqueWorkName(chapterId),
+                if (replaceExisting) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
                 request
             )
+        }
+
+        fun pause(
+            context: Context,
+            chapterId: String,
+            mangaId: String,
+            mangaTitle: String,
+            chapterTitle: String,
+            downloadedPages: Int,
+            totalPages: Int
+        ) {
+            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(uniqueWorkName(chapterId))
+            DownloadManager.updateDownloadProgress(
+                chapterId = chapterId,
+                mangaId = mangaId,
+                mangaTitle = mangaTitle,
+                chapterTitle = chapterTitle,
+                downloadedPages = downloadedPages,
+                totalPages = totalPages,
+                status = DownloadStatus.PAUSED
+            )
+        }
+
+        fun cancel(context: Context, chapterId: String) {
+            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(uniqueWorkName(chapterId))
+            File(context.applicationContext.cacheDir, "dl_tmp_$chapterId").deleteRecursively()
+            DownloadManager.deleteChapter(chapterId)
         }
     }
 }

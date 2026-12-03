@@ -2,11 +2,41 @@ package com.example.mymangadexreader.data
 
 import android.content.Context
 import android.net.Uri
+import com.example.mymangadexreader.data.local.AppDatabase
+import com.example.mymangadexreader.data.local.DownloadedChapterEntity
 import com.google.gson.Gson
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.io.File
+
+enum class DownloadStatus {
+    QUEUED,
+    DOWNLOADING,
+    COMPLETED,
+    PAUSED,
+    FAILED
+}
+
+data class DownloadQueueItem(
+    val chapterId: String,
+    val mangaId: String,
+    val mangaTitle: String,
+    val chapterTitle: String,
+    val status: DownloadStatus,
+    val downloadedPages: Int = 0,
+    val totalPages: Int = 0,
+    val totalBytes: Long = 0,
+    val downloadedAt: Long = System.currentTimeMillis(),
+    val errorMessage: String? = null
+)
 
 data class DownloadedChapterInfo(
     val chapterId: String,
@@ -23,7 +53,9 @@ object DownloadManager {
     private const val META_FILE = "metadata.json"
 
     private lateinit var baseDir: File
+    private var db: AppDatabase? = null
     private val gson = Gson()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _downloadedChapters = MutableStateFlow<Map<String, DownloadedChapterInfo>>(emptyMap())
     val downloadedChaptersFlow: StateFlow<Map<String, DownloadedChapterInfo>> = _downloadedChapters.asStateFlow()
@@ -31,10 +63,55 @@ object DownloadManager {
     private val _downloadingIds = MutableStateFlow<Set<String>>(emptySet())
     val downloadingIdsFlow: StateFlow<Set<String>> = _downloadingIds.asStateFlow()
 
+    private val _queueItems = MutableStateFlow<List<DownloadQueueItem>>(emptyList())
+    val queueItemsFlow: StateFlow<List<DownloadQueueItem>> = _queueItems.asStateFlow()
+
     fun init(context: Context) {
-        if (::baseDir.isInitialized) return
-        baseDir = File(context.applicationContext.filesDir, DIR_NAME).apply {
-            if (!exists()) mkdirs()
+        if (!::baseDir.isInitialized) {
+            baseDir = File(context.applicationContext.filesDir, DIR_NAME).apply {
+                if (!exists()) mkdirs()
+            }
+        }
+        if (db == null) {
+            val database = AppDatabase.getInstance(context)
+            db = database
+            runBlocking(Dispatchers.IO) {
+                database.downloadedChapterDao().observeAll().let { flow ->
+                    flow.onEach { entities ->
+                        val completedMap = linkedMapOf<String, DownloadedChapterInfo>()
+                        val queueList = mutableListOf<DownloadQueueItem>()
+                        val activeIds = mutableSetOf<String>()
+                        entities.forEach { entity ->
+                            val st = runCatching { DownloadStatus.valueOf(entity.status) }
+                                .getOrElse { DownloadStatus.COMPLETED }
+                            if (st == DownloadStatus.COMPLETED) {
+                                completedMap[entity.chapterId] = entity.toModel()
+                            } else {
+                                if (st == DownloadStatus.QUEUED || st == DownloadStatus.DOWNLOADING) {
+                                    activeIds.add(entity.chapterId)
+                                }
+                                queueList.add(
+                                    DownloadQueueItem(
+                                        chapterId = entity.chapterId,
+                                        mangaId = entity.mangaId,
+                                        mangaTitle = entity.mangaTitle,
+                                        chapterTitle = entity.chapterTitle,
+                                        status = st,
+                                        downloadedPages = entity.downloadedPages,
+                                        totalPages = entity.pageCount,
+                                        totalBytes = entity.totalBytes,
+                                        downloadedAt = entity.downloadedAt,
+                                        errorMessage = entity.errorMessage
+                                    )
+                                )
+                            }
+                        }
+                        _downloadedChapters.value = completedMap
+                        _queueItems.value = queueList
+                        _downloadingIds.value = activeIds
+                    }.launchIn(scope)
+                }
+            }
         }
         reloadFromDisk()
     }
@@ -61,11 +138,66 @@ object DownloadManager {
                 }
             }
         }
-        _downloadedChapters.value = map
+        if (_downloadedChapters.value.isEmpty() && map.isNotEmpty()) {
+            _downloadedChapters.value = map
+        }
     }
 
-    fun isChapterDownloaded(chapterId: String): Boolean {
-        return chapterId in _downloadedChapters.value
+    fun isChapterDownloaded(chapterId: String): Boolean = chapterId in _downloadedChapters.value
+
+    fun markQueued(
+        chapterId: String,
+        mangaId: String,
+        mangaTitle: String,
+        chapterTitle: String
+    ) {
+        _downloadingIds.value = _downloadingIds.value + chapterId
+        val entity = DownloadedChapterEntity(
+            chapterId = chapterId,
+            mangaId = mangaId,
+            mangaTitle = mangaTitle,
+            chapterTitle = chapterTitle,
+            pageCount = 0,
+            totalBytes = 0L,
+            downloadedAt = System.currentTimeMillis(),
+            status = DownloadStatus.QUEUED.name,
+            downloadedPages = 0
+        )
+        db?.let { database ->
+            scope.launch { database.downloadedChapterDao().upsert(entity) }
+        }
+    }
+
+    fun updateDownloadProgress(
+        chapterId: String,
+        mangaId: String,
+        mangaTitle: String,
+        chapterTitle: String,
+        downloadedPages: Int,
+        totalPages: Int,
+        status: DownloadStatus = DownloadStatus.DOWNLOADING,
+        errorMessage: String? = null
+    ) {
+        if (status == DownloadStatus.DOWNLOADING || status == DownloadStatus.QUEUED) {
+            _downloadingIds.value = _downloadingIds.value + chapterId
+        } else {
+            _downloadingIds.value = _downloadingIds.value - chapterId
+        }
+        val entity = DownloadedChapterEntity(
+            chapterId = chapterId,
+            mangaId = mangaId,
+            mangaTitle = mangaTitle,
+            chapterTitle = chapterTitle,
+            pageCount = totalPages,
+            totalBytes = 0L,
+            downloadedAt = System.currentTimeMillis(),
+            status = status.name,
+            downloadedPages = downloadedPages,
+            errorMessage = errorMessage
+        )
+        db?.let { database ->
+            scope.launch { database.downloadedChapterDao().upsert(entity) }
+        }
     }
 
     fun markDownloading(chapterId: String, downloading: Boolean) {
@@ -81,6 +213,25 @@ object DownloadManager {
         val dir = chapterDir(info.chapterId).apply { if (!exists()) mkdirs() }
         File(dir, META_FILE).writeText(gson.toJson(info))
         _downloadedChapters.value = _downloadedChapters.value + (info.chapterId to info)
+        _downloadingIds.value = _downloadingIds.value - info.chapterId
+
+        db?.let { database ->
+            scope.launch {
+                database.downloadedChapterDao().upsert(
+                    DownloadedChapterEntity(
+                        chapterId = info.chapterId,
+                        mangaId = info.mangaId,
+                        mangaTitle = info.mangaTitle,
+                        chapterTitle = info.chapterTitle,
+                        pageCount = info.pageCount,
+                        totalBytes = info.totalBytes,
+                        downloadedAt = info.downloadedAt,
+                        status = DownloadStatus.COMPLETED.name,
+                        downloadedPages = info.pageCount
+                    )
+                )
+            }
+        }
     }
 
     fun getOfflinePageUris(chapterId: String): List<String>? {
@@ -96,18 +247,26 @@ object DownloadManager {
     }
 
     fun deleteChapter(chapterId: String) {
-        if (!::baseDir.isInitialized) return
-        chapterDir(chapterId).deleteRecursively()
+        if (::baseDir.isInitialized) {
+            chapterDir(chapterId).deleteRecursively()
+        }
         _downloadedChapters.value = _downloadedChapters.value - chapterId
+        _downloadingIds.value = _downloadingIds.value - chapterId
+        db?.let { database ->
+            scope.launch { database.downloadedChapterDao().deleteById(chapterId) }
+        }
     }
 
     fun deleteAll() {
-        if (!::baseDir.isInitialized) return
-        baseDir.listFiles()?.forEach { it.deleteRecursively() }
+        if (::baseDir.isInitialized) {
+            baseDir.listFiles()?.forEach { it.deleteRecursively() }
+        }
         _downloadedChapters.value = emptyMap()
+        _downloadingIds.value = emptySet()
+        db?.let { database ->
+            scope.launch { database.downloadedChapterDao().deleteAll() }
+        }
     }
 
-    fun getTotalStorageBytes(): Long {
-        return _downloadedChapters.value.values.sumOf { it.totalBytes }
-    }
+    fun getTotalStorageBytes(): Long = _downloadedChapters.value.values.sumOf { it.totalBytes }
 }

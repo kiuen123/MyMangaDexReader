@@ -2,9 +2,14 @@ package com.example.mymangadexreader.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.LanguageOption
+import com.example.mymangadexreader.data.LanguagePreference
+import com.example.mymangadexreader.data.SavedFilterPreset
+import com.example.mymangadexreader.data.SearchFilterManager
+import com.example.mymangadexreader.data.model.AuthorData
 import com.example.mymangadexreader.data.model.MangaData
+import com.example.mymangadexreader.data.model.MangaStatisticsData
+import com.example.mymangadexreader.data.model.ScanlationGroupData
 import com.example.mymangadexreader.data.model.Tag
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
@@ -16,6 +21,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+
+enum class HomeSearchMode(val displayName: String) {
+    MANGA("Truyện"),
+    AUTHOR("Tác giả"),
+    GROUP("Nhóm dịch")
+}
 
 enum class MangaSortOption(val apiKey: String, val displayName: String) {
     FOLLOWED_COUNT("followedCount", "Truyện hot"),
@@ -45,7 +56,11 @@ enum class MangaDemographic(val apiValue: String, val displayName: String) {
 }
 
 data class HomeUiState(
+    val searchMode: HomeSearchMode = HomeSearchMode.MANGA,
     val mangaList: List<MangaData> = emptyList(),
+    val statisticsMap: Map<String, MangaStatisticsData> = emptyMap(),
+    val authorResults: List<AuthorData> = emptyList(),
+    val groupResults: List<ScanlationGroupData> = emptyList(),
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
     val error: String? = null,
@@ -59,7 +74,9 @@ data class HomeUiState(
     val selectedStatuses: Set<MangaPubStatus> = emptySet(),
     val selectedOriginalLanguages: Set<MangaOriginalLang> = emptySet(),
     val selectedDemographics: Set<MangaDemographic> = emptySet(),
-    val sortOption: MangaSortOption = MangaSortOption.FOLLOWED_COUNT
+    val sortOption: MangaSortOption = MangaSortOption.FOLLOWED_COUNT,
+    val isPickingRandom: Boolean = false,
+    val actionMessage: String? = null
 ) {
     val activeFilterCount: Int
         get() = selectedTagIds.size + excludedTagIds.size + selectedStatuses.size +
@@ -72,6 +89,9 @@ class HomeViewModel : ViewModel() {
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    val searchHistory: StateFlow<List<String>> = SearchFilterManager.searchHistoryFlow
+    val savedPresets: StateFlow<List<SavedFilterPreset>> = SearchFilterManager.savedPresetsFlow
+
     private var searchJob: Job? = null
     private var loadJob: Job? = null
     private var currentQuery: String = ""
@@ -83,7 +103,6 @@ class HomeViewModel : ViewModel() {
                 _uiState.value = _uiState.value.copy(availableTags = tagsResult.data)
             }
         }
-        // Reload when language changes globally
         LanguagePreference.selectedLanguageFlow
             .onEach { lang ->
                 _uiState.value = _uiState.value.copy(selectedLanguage = lang)
@@ -96,7 +115,43 @@ class HomeViewModel : ViewModel() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-            fetchManga(reset = true)
+            when (_uiState.value.searchMode) {
+                HomeSearchMode.MANGA -> fetchManga(reset = true)
+                HomeSearchMode.AUTHOR -> fetchAuthors()
+                HomeSearchMode.GROUP -> fetchGroups()
+            }
+        }
+    }
+
+    private suspend fun fetchAuthors() {
+        when (val res = MangaRepository.searchAuthors(currentQuery)) {
+            is Result.Success -> {
+                _uiState.value = _uiState.value.copy(
+                    authorResults = res.data,
+                    isLoading = false,
+                    error = null
+                )
+            }
+            is Result.Error -> {
+                _uiState.value = _uiState.value.copy(isLoading = false, error = res.message)
+            }
+            else -> {}
+        }
+    }
+
+    private suspend fun fetchGroups() {
+        when (val res = MangaRepository.searchGroups(currentQuery)) {
+            is Result.Success -> {
+                _uiState.value = _uiState.value.copy(
+                    groupResults = res.data,
+                    isLoading = false,
+                    error = null
+                )
+            }
+            is Result.Error -> {
+                _uiState.value = _uiState.value.copy(isLoading = false, error = res.message)
+            }
+            else -> {}
         }
     }
 
@@ -115,16 +170,17 @@ class HomeViewModel : ViewModel() {
         )
         when (result) {
             is Result.Success -> {
-                val newList = if (reset) result.data.data
-                else _uiState.value.mangaList + result.data.data
+                val fetched = result.data.data
+                val newList = if (reset) fetched else (_uiState.value.mangaList + fetched).distinctBy { it.id }
                 _uiState.value = _uiState.value.copy(
                     mangaList = newList,
                     isLoading = false,
                     isLoadingMore = false,
                     error = null,
-                    currentOffset = offset + result.data.data.size,
-                    hasMore = (offset + result.data.data.size) < result.data.total
+                    currentOffset = offset + fetched.size,
+                    hasMore = (offset + fetched.size) < result.data.total
                 )
+                fetchBatchStatistics(fetched.map { it.id })
             }
             is Result.Error -> {
                 _uiState.value = _uiState.value.copy(
@@ -137,17 +193,99 @@ class HomeViewModel : ViewModel() {
         }
     }
 
+    private fun fetchBatchStatistics(ids: List<String>) {
+        val missingIds = ids.filter { it !in _uiState.value.statisticsMap }
+        if (missingIds.isEmpty()) return
+        viewModelScope.launch {
+            val statsRes = MangaRepository.getBatchMangaStatistics(missingIds)
+            if (statsRes is Result.Success && statsRes.data.isNotEmpty()) {
+                _uiState.value = _uiState.value.copy(
+                    statisticsMap = _uiState.value.statisticsMap + statsRes.data
+                )
+            }
+        }
+    }
+
+    fun selectSearchMode(mode: HomeSearchMode) {
+        if (_uiState.value.searchMode == mode) return
+        _uiState.value = _uiState.value.copy(searchMode = mode)
+        loadInitial()
+    }
+
     fun onSearchQueryChange(query: String) {
         currentQuery = query
         _uiState.value = _uiState.value.copy(searchQuery = query)
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             delay(500)
+            if (query.trim().length >= 2) {
+                SearchFilterManager.addSearchQuery(query)
+            }
             loadInitial()
         }
     }
 
+    fun selectSearchHistory(query: String) {
+        currentQuery = query
+        _uiState.value = _uiState.value.copy(searchQuery = query)
+        searchJob?.cancel()
+        SearchFilterManager.addSearchQuery(query)
+        loadInitial()
+    }
+
+    fun removeSearchHistory(query: String) {
+        SearchFilterManager.removeSearchQuery(query)
+    }
+
+    fun clearSearchHistory() {
+        SearchFilterManager.clearSearchHistory()
+    }
+
+    fun saveCurrentFilterPreset(
+        name: String,
+        statuses: Set<MangaPubStatus>,
+        tagIds: Set<String>,
+        excludedTagIds: Set<String>,
+        originalLanguages: Set<MangaOriginalLang>,
+        demographics: Set<MangaDemographic>,
+        sortOption: MangaSortOption
+    ) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        SearchFilterManager.savePreset(
+            SavedFilterPreset(
+                name = cleanName,
+                statuses = statuses.map { it.name },
+                includedTagIds = tagIds.toList(),
+                excludedTagIds = excludedTagIds.toList(),
+                originalLanguages = originalLanguages.map { it.name },
+                demographics = demographics.map { it.name },
+                sortOption = sortOption.name
+            )
+        )
+    }
+
+    fun applySavedPreset(preset: SavedFilterPreset) {
+        val statuses = preset.statuses.mapNotNull { runCatching { MangaPubStatus.valueOf(it) }.getOrNull() }.toSet()
+        val origLangs = preset.originalLanguages.mapNotNull { runCatching { MangaOriginalLang.valueOf(it) }.getOrNull() }.toSet()
+        val demos = preset.demographics.mapNotNull { runCatching { MangaDemographic.valueOf(it) }.getOrNull() }.toSet()
+        val sort = runCatching { MangaSortOption.valueOf(preset.sortOption) }.getOrElse { MangaSortOption.FOLLOWED_COUNT }
+        applyFilters(
+            statuses = statuses,
+            tagIds = preset.includedTagIds.toSet(),
+            excludedTagIds = preset.excludedTagIds.toSet(),
+            originalLanguages = origLangs,
+            demographics = demos,
+            sortOption = sort
+        )
+    }
+
+    fun deleteSavedPreset(id: String) {
+        SearchFilterManager.deletePreset(id)
+    }
+
     fun loadMore() {
+        if (_uiState.value.searchMode != HomeSearchMode.MANGA) return
         if (_uiState.value.isLoadingMore || !_uiState.value.hasMore || _uiState.value.isLoading) return
         _uiState.value = _uiState.value.copy(isLoadingMore = true)
         viewModelScope.launch { fetchManga(reset = false) }
@@ -183,4 +321,39 @@ class HomeViewModel : ViewModel() {
     }
 
     fun retry() { loadInitial() }
+
+    fun clearActionMessage() {
+        _uiState.value = _uiState.value.copy(actionMessage = null)
+    }
+
+    fun pickRandomManga(onPicked: (String) -> Unit) {
+        if (_uiState.value.isPickingRandom) return
+        val state = _uiState.value
+        _uiState.value = state.copy(isPickingRandom = true, actionMessage = null)
+        viewModelScope.launch {
+            val res = MangaRepository.getRandomManga(
+                query = currentQuery,
+                statuses = state.selectedStatuses.map { it.apiValue }.toSet(),
+                includedTagIds = state.selectedTagIds,
+                excludedTagIds = state.excludedTagIds,
+                originalLanguages = state.selectedOriginalLanguages.map { it.apiValue }.toSet(),
+                demographics = state.selectedDemographics.map { it.apiValue }.toSet()
+            )
+            when (res) {
+                is Result.Success -> {
+                    _uiState.value = _uiState.value.copy(isPickingRandom = false)
+                    onPicked(res.data.id)
+                }
+                is Result.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isPickingRandom = false,
+                        actionMessage = res.message
+                    )
+                }
+                else -> {
+                    _uiState.value = _uiState.value.copy(isPickingRandom = false)
+                }
+            }
+        }
+    }
 }

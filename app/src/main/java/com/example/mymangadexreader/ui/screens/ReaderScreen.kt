@@ -1,6 +1,8 @@
 package com.example.mymangadexreader.ui.screens
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -31,8 +33,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.*
@@ -67,11 +73,15 @@ import coil.compose.AsyncImagePainter
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.example.mymangadexreader.data.ChapterNavigationManager
+import com.example.mymangadexreader.ui.components.ReportDialog
+import com.example.mymangadexreader.ui.reader.AutoCropWhiteBordersTransformation
+import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.viewmodel.ReaderViewModel
 import com.example.mymangadexreader.ui.viewmodel.ReadingDirection
 import com.example.mymangadexreader.ui.viewmodel.ReadingMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
@@ -82,12 +92,27 @@ fun ReaderScreen(
     chapterTitle: String,
     onBack: () -> Unit,
     onNavigateToChapter: (chapterId: String, chapterTitle: String) -> Unit = { _, _ -> },
+    onLoginClick: () -> Unit = {},
     viewModel: ReaderViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var longPressedPage by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var showReportDialog by remember { mutableStateOf(false) }
+
+    val openForumThread: () -> Unit = {
+        uiState.commentThreadId?.let { threadId ->
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("https://forums.mangadex.org/threads/$threadId"))
+                )
+            }
+        }
+    }
 
     LaunchedEffect(chapterId) {
         viewModel.loadChapter(chapterId, chapterTitle)
@@ -181,26 +206,107 @@ fun ReaderScreen(
         }
     }
 
+    // Preload first 3 pages of next chapter when >=80% through current chapter
+    LaunchedEffect(uiState.nextChapterPreloadUrls) {
+        if (uiState.nextChapterPreloadUrls.isEmpty()) return@LaunchedEffect
+        val loader = context.imageLoader
+        uiState.nextChapterPreloadUrls.forEach { url ->
+            loader.enqueue(ImageRequest.Builder(context).data(url).build())
+        }
+    }
+
+    if (longPressedPage != null) {
+        val (pageNum, pageUrl) = longPressedPage!!
+        AlertDialog(
+            onDismissRequest = { longPressedPage = null },
+            title = { Text("Trang $pageNum") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = {
+                            longPressedPage = null
+                            scope.launch {
+                                val res = PageImageActionsHelper.savePageToGallery(
+                                    context,
+                                    pageUrl,
+                                    uiState.chapterTitle,
+                                    pageNum
+                                )
+                                snackbarHostState.showSnackbar(
+                                    if (res.isSuccess) "Đã lưu trang $pageNum vào thư viện ảnh"
+                                    else "Lưu thất bại: ${res.exceptionOrNull()?.localizedMessage}"
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Lưu ảnh vào thư viện")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            longPressedPage = null
+                            scope.launch {
+                                val res = PageImageActionsHelper.sharePageImage(context, pageUrl, pageNum)
+                                if (res.isFailure) {
+                                    snackbarHostState.showSnackbar(
+                                        "Chia sẻ thất bại: ${res.exceptionOrNull()?.localizedMessage}"
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Chia sẻ ảnh")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { longPressedPage = null }) { Text("Đóng") }
+            }
+        )
+    }
+
+    if (showReportDialog) {
+        ReportDialog(
+            category = "chapter",
+            objectId = uiState.chapterId,
+            targetLabel = uiState.chapterTitle,
+            onLoginClick = onLoginClick,
+            onResultMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            onDismiss = { showReportDialog = false }
+        )
+    }
+
     if (showSettingsSheet) {
         ReaderSettingsBottomSheet(
             readingMode = uiState.readingMode,
             readingDirection = uiState.readingDirection,
             doublePageSpread = uiState.doublePageSpread,
+            autoCropBorders = uiState.autoCropBorders,
+            hasMangaId = uiState.hasMangaId,
+            perMangaSettingsEnabled = uiState.perMangaSettingsEnabled,
             dataSaver = uiState.dataSaver,
             keepScreenOn = uiState.keepScreenOn,
             volumeKeyNavigation = uiState.volumeKeyNavigation,
             blueLightFilter = uiState.blueLightFilter,
             readerBrightness = uiState.readerBrightness,
             autoScrollSpeed = uiState.autoScrollSpeed,
+            onTogglePerMangaSettings = viewModel::togglePerMangaSettings,
             onToggleReadingMode = viewModel::toggleReadingMode,
             onToggleReadingDirection = viewModel::toggleReadingDirection,
             onToggleDoublePageSpread = viewModel::toggleDoublePageSpread,
+            onToggleAutoCropBorders = viewModel::toggleAutoCropBorders,
             onToggleDataSaver = viewModel::toggleDataSaver,
             onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
             onToggleVolumeKeyNav = viewModel::toggleVolumeKeyNavigation,
             onToggleBlueLightFilter = viewModel::toggleBlueLightFilter,
             onBrightnessChange = viewModel::setReaderBrightness,
             onAutoScrollSpeedChange = viewModel::setAutoScrollSpeed,
+            onOpenReport = { showReportDialog = true },
             onDismiss = { showSettingsSheet = false }
         )
     }
@@ -249,10 +355,15 @@ fun ReaderScreen(
                         currentPage = uiState.currentPage,
                         autoScrollEnabled = uiState.autoScrollEnabled,
                         autoScrollSpeed = uiState.autoScrollSpeed,
+                        autoCropBorders = uiState.autoCropBorders,
                         hasNextChapter = uiState.hasNextChapter,
                         nextChapterTitle = uiState.nextChapterTitle,
+                        commentThreadId = uiState.commentThreadId,
+                        commentRepliesCount = uiState.commentRepliesCount,
+                        onOpenComments = openForumThread,
                         onPageChange = { viewModel.setCurrentPage(it) },
                         onToggleControls = { viewModel.toggleControls() },
+                        onLongPressPage = { pageNum, url -> longPressedPage = pageNum to url },
                         onNextChapter = {
                             val next = ChapterNavigationManager.nextChapter ?: return@ScrollReadingMode
                             onNavigateToChapter(next.id, next.title)
@@ -268,10 +379,15 @@ fun ReaderScreen(
                         currentPage = uiState.currentPage,
                         readingDirection = uiState.readingDirection,
                         doublePageSpread = uiState.doublePageSpread,
+                        autoCropBorders = uiState.autoCropBorders,
                         hasNextChapter = uiState.hasNextChapter,
                         nextChapterTitle = uiState.nextChapterTitle,
+                        commentThreadId = uiState.commentThreadId,
+                        commentRepliesCount = uiState.commentRepliesCount,
+                        onOpenComments = openForumThread,
                         onPageChange = { viewModel.setCurrentPage(it) },
                         onToggleControls = { viewModel.toggleControls() },
+                        onLongPressPage = { pageNum, url -> longPressedPage = pageNum to url },
                         onNextChapter = {
                             val next = ChapterNavigationManager.nextChapter ?: return@PageReadingMode
                             onNavigateToChapter(next.id, next.title)
@@ -352,6 +468,22 @@ fun ReaderScreen(
                                 Icons.Default.ViewStream,
                             contentDescription = if (uiState.readingMode == ReadingMode.SCROLL)
                                 "Chuyển đọc từng trang" else "Chuyển cuộn dài",
+                            tint = Color.White
+                        )
+                    }
+                    if (uiState.commentThreadId != null) {
+                        IconButton(onClick = openForumThread) {
+                            Icon(
+                                imageVector = Icons.Default.Forum,
+                                contentDescription = "Thảo luận chương",
+                                tint = Color.White
+                            )
+                        }
+                    }
+                    IconButton(onClick = { showReportDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Flag,
+                            contentDescription = "Báo lỗi chương",
                             tint = Color.White
                         )
                     }
@@ -444,6 +576,13 @@ fun ReaderScreen(
                 }
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 84.dp)
+        )
     }
 }
 
@@ -454,21 +593,27 @@ private fun ReaderSettingsBottomSheet(
     readingMode: ReadingMode,
     readingDirection: ReadingDirection,
     doublePageSpread: Boolean,
+    autoCropBorders: Boolean,
+    hasMangaId: Boolean,
+    perMangaSettingsEnabled: Boolean,
     dataSaver: Boolean,
     keepScreenOn: Boolean,
     volumeKeyNavigation: Boolean,
     blueLightFilter: Boolean,
     readerBrightness: Float,
     autoScrollSpeed: Float,
+    onTogglePerMangaSettings: () -> Unit,
     onToggleReadingMode: () -> Unit,
     onToggleReadingDirection: () -> Unit,
     onToggleDoublePageSpread: () -> Unit,
+    onToggleAutoCropBorders: () -> Unit,
     onToggleDataSaver: () -> Unit,
     onToggleKeepScreenOn: () -> Unit,
     onToggleVolumeKeyNav: () -> Unit,
     onToggleBlueLightFilter: () -> Unit,
     onBrightnessChange: (Float) -> Unit,
     onAutoScrollSpeedChange: (Float) -> Unit,
+    onOpenReport: () -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -487,6 +632,16 @@ private fun ReaderSettingsBottomSheet(
             )
 
             HorizontalDivider()
+
+            if (hasMangaId) {
+                ReaderSettingSwitchRow(
+                    title = "Lưu cấu hình riêng cho truyện này",
+                    subtitle = "Ghi nhớ chế độ đọc, hướng lật, trang đôi & cắt viền cho riêng bộ này",
+                    checked = perMangaSettingsEnabled,
+                    onCheckedChange = { onTogglePerMangaSettings() }
+                )
+                HorizontalDivider()
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -573,6 +728,13 @@ private fun ReaderSettingsBottomSheet(
             }
 
             ReaderSettingSwitchRow(
+                title = "Tự cắt viền trắng",
+                subtitle = "Loại bỏ khoảng trắng dư ở mép trang truyện",
+                checked = autoCropBorders,
+                onCheckedChange = { onToggleAutoCropBorders() }
+            )
+
+            ReaderSettingSwitchRow(
                 title = "Bộ lọc ánh sáng xanh",
                 subtitle = "Phủ lớp màu ấm giúp dịu mắt khi đọc ban đêm",
                 checked = blueLightFilter,
@@ -599,6 +761,20 @@ private fun ReaderSettingsBottomSheet(
                 checked = keepScreenOn,
                 onCheckedChange = { onToggleKeepScreenOn() }
             )
+
+            HorizontalDivider()
+
+            OutlinedButton(
+                onClick = {
+                    onDismiss()
+                    onOpenReport()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Báo lỗi chương")
+            }
         }
     }
 }
@@ -637,10 +813,15 @@ private fun ScrollReadingMode(
     currentPage: Int,
     autoScrollEnabled: Boolean,
     autoScrollSpeed: Float,
+    autoCropBorders: Boolean,
     hasNextChapter: Boolean,
     nextChapterTitle: String,
+    commentThreadId: Int?,
+    commentRepliesCount: Int,
+    onOpenComments: () -> Unit,
     onPageChange: (Int) -> Unit,
     onToggleControls: () -> Unit,
+    onLongPressPage: (Int, String) -> Unit,
     onNextChapter: () -> Unit
 ) {
     val listState = rememberLazyListState(
@@ -676,12 +857,33 @@ private fun ScrollReadingMode(
                 url = pageUrl,
                 pageNumber = index + 1,
                 fillHeight = false,
-                onTap = onToggleControls
+                autoCropBorders = autoCropBorders,
+                onTap = onToggleControls,
+                onLongPress = { onLongPressPage(index + 1, pageUrl) }
             )
         }
         if (hasNextChapter) {
             item {
-                NextChapterCard(nextChapterTitle = nextChapterTitle, onNavigate = onNextChapter)
+                NextChapterCard(
+                    nextChapterTitle = nextChapterTitle,
+                    commentThreadId = commentThreadId,
+                    commentRepliesCount = commentRepliesCount,
+                    onOpenComments = onOpenComments,
+                    onNavigate = onNextChapter
+                )
+            }
+        } else if (commentThreadId != null) {
+            item {
+                OutlinedButton(
+                    onClick = onOpenComments,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                ) {
+                    Icon(Icons.Default.Forum, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Thảo luận chương ($commentRepliesCount bình luận)", color = Color.White)
+                }
             }
         }
     }
@@ -694,10 +896,15 @@ private fun PageReadingMode(
     currentPage: Int,
     readingDirection: ReadingDirection,
     doublePageSpread: Boolean,
+    autoCropBorders: Boolean,
     hasNextChapter: Boolean,
     nextChapterTitle: String,
+    commentThreadId: Int?,
+    commentRepliesCount: Int,
+    onOpenComments: () -> Unit,
     onPageChange: (Int) -> Unit,
     onToggleControls: () -> Unit,
+    onLongPressPage: (Int, String) -> Unit,
     onNextChapter: () -> Unit
 ) {
     val spreadCount = if (doublePageSpread) (pages.size + 1) / 2 else pages.size
@@ -759,7 +966,9 @@ private fun PageReadingMode(
                                         url = secondUrl,
                                         pageNumber = secondIdx + 1,
                                         fillHeight = true,
-                                        onTap = onToggleControls
+                                        autoCropBorders = autoCropBorders,
+                                        onTap = onToggleControls,
+                                        onLongPress = { onLongPressPage(secondIdx + 1, secondUrl) }
                                     )
                                 }
                             }
@@ -768,7 +977,9 @@ private fun PageReadingMode(
                                     url = firstUrl,
                                     pageNumber = firstIdx + 1,
                                     fillHeight = true,
-                                    onTap = onToggleControls
+                                    autoCropBorders = autoCropBorders,
+                                    onTap = onToggleControls,
+                                    onLongPress = { onLongPressPage(firstIdx + 1, firstUrl) }
                                 )
                             }
                         } else {
@@ -777,7 +988,9 @@ private fun PageReadingMode(
                                     url = firstUrl,
                                     pageNumber = firstIdx + 1,
                                     fillHeight = true,
-                                    onTap = onToggleControls
+                                    autoCropBorders = autoCropBorders,
+                                    onTap = onToggleControls,
+                                    onLongPress = { onLongPressPage(firstIdx + 1, firstUrl) }
                                 )
                             }
                             if (secondUrl != null) {
@@ -786,23 +999,31 @@ private fun PageReadingMode(
                                         url = secondUrl,
                                         pageNumber = secondIdx + 1,
                                         fillHeight = true,
-                                        onTap = onToggleControls
+                                        autoCropBorders = autoCropBorders,
+                                        onTap = onToggleControls,
+                                        onLongPress = { onLongPressPage(secondIdx + 1, secondUrl) }
                                     )
                                 }
                             }
                         }
                     }
                 } else {
+                    val pageUrl = pages[spreadIdx]
                     PageImage(
-                        url = pages[spreadIdx],
+                        url = pageUrl,
                         pageNumber = spreadIdx + 1,
                         fillHeight = true,
-                        onTap = onToggleControls
+                        autoCropBorders = autoCropBorders,
+                        onTap = onToggleControls,
+                        onLongPress = { onLongPressPage(spreadIdx + 1, pageUrl) }
                     )
                 }
             } else {
                 ChapterEndPage(
                     nextChapterTitle = nextChapterTitle,
+                    commentThreadId = commentThreadId,
+                    commentRepliesCount = commentRepliesCount,
+                    onOpenComments = onOpenComments,
                     onNavigate = onNextChapter
                 )
             }
@@ -814,6 +1035,9 @@ private fun PageReadingMode(
 @Composable
 private fun ChapterEndPage(
     nextChapterTitle: String,
+    commentThreadId: Int?,
+    commentRepliesCount: Int,
+    onOpenComments: () -> Unit,
     onNavigate: () -> Unit
 ) {
     Box(
@@ -869,6 +1093,16 @@ private fun ChapterEndPage(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Đọc chương tiếp theo", fontWeight = FontWeight.SemiBold)
             }
+            if (commentThreadId != null) {
+                OutlinedButton(
+                    onClick = onOpenComments,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Forum, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Thảo luận chương ($commentRepliesCount)")
+                }
+            }
             Text(
                 text = "hoặc nhấn vào bất kỳ đâu để tiếp tục",
                 style = MaterialTheme.typography.bodySmall,
@@ -883,6 +1117,9 @@ private fun ChapterEndPage(
 @Composable
 private fun NextChapterCard(
     nextChapterTitle: String,
+    commentThreadId: Int?,
+    commentRepliesCount: Int,
+    onOpenComments: () -> Unit,
     onNavigate: () -> Unit
 ) {
     Card(
@@ -924,6 +1161,13 @@ private fun NextChapterCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Đọc chương tiếp theo")
             }
+            if (commentThreadId != null) {
+                OutlinedButton(onClick = onOpenComments, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Forum, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Thảo luận chương ($commentRepliesCount)")
+                }
+            }
         }
     }
 }
@@ -934,12 +1178,26 @@ private fun PageImage(
     url: String,
     pageNumber: Int,
     fillHeight: Boolean,
-    onTap: () -> Unit
+    autoCropBorders: Boolean = false,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     var isLoading by remember { mutableStateOf(true) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val imageModel = remember(url, autoCropBorders) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .apply {
+                if (autoCropBorders) {
+                    transformations(AutoCropWhiteBordersTransformation())
+                }
+            }
+            .build()
+    }
 
     fun clampOffset(target: Offset, targetScale: Float): Offset {
         if (targetScale <= 1f || containerSize == IntSize.Zero) return Offset.Zero
@@ -958,6 +1216,7 @@ private fun PageImage(
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { onTap() },
+                    onLongPress = { onLongPress() },
                     onDoubleTap = {
                         if (scale > 1.05f) {
                             scale = 1f
@@ -994,7 +1253,7 @@ private fun PageImage(
         contentAlignment = Alignment.Center
     ) {
         AsyncImage(
-            model = url,
+            model = imageModel,
             contentDescription = "Trang $pageNumber",
             contentScale = if (fillHeight) ContentScale.Fit else ContentScale.FillWidth,
             onState = { state -> isLoading = state is AsyncImagePainter.State.Loading },

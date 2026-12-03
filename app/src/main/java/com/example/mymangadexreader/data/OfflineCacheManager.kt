@@ -1,0 +1,78 @@
+package com.example.mymangadexreader.data
+
+import android.content.Context
+import com.example.mymangadexreader.data.api.MangaDetailResponse
+import com.example.mymangadexreader.data.local.AppDatabase
+import com.example.mymangadexreader.data.local.CachedChaptersEntity
+import com.example.mymangadexreader.data.local.CachedMangaEntity
+import com.example.mymangadexreader.data.model.ChapterData
+import com.example.mymangadexreader.data.model.ChapterListResponse
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+
+object OfflineCacheManager {
+    private var db: AppDatabase? = null
+    private val gson = Gson()
+
+    fun init(context: Context) {
+        if (db == null) {
+            db = AppDatabase.getInstance(context)
+        }
+    }
+
+    suspend fun cacheMangaDetail(response: MangaDetailResponse) {
+        val database = db ?: return
+        try {
+            database.offlineCacheDao().upsertManga(
+                CachedMangaEntity(
+                    mangaId = response.data.id,
+                    json = gson.toJson(response)
+                )
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun getCachedMangaDetail(mangaId: String): MangaDetailResponse? {
+        val database = db ?: return null
+        val entity = database.offlineCacheDao().getManga(mangaId) ?: return null
+        return try {
+            gson.fromJson(entity.json, MangaDetailResponse::class.java)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun cacheChapters(mangaId: String, langCode: String, chapters: List<ChapterData>) {
+        val database = db ?: return
+        try {
+            database.offlineCacheDao().upsertChapters(
+                CachedChaptersEntity(
+                    cacheKey = "$mangaId:$langCode",
+                    mangaId = mangaId,
+                    langCode = langCode,
+                    json = gson.toJson(chapters)
+                )
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun getCachedChapters(mangaId: String, langCode: String): ChapterListResponse? {
+        val database = db ?: return null
+        val entity = database.offlineCacheDao().getChapters("$mangaId:$langCode") ?: return null
+        return try {
+            val type = object : TypeToken<List<ChapterData>>() {}.type
+            val list: List<ChapterData> = gson.fromJson(entity.json, type) ?: emptyList()
+            ChapterListResponse(
+                result = "ok",
+                data = list,
+                limit = list.size,
+                offset = 0,
+                total = list.size
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+}

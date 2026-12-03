@@ -1,24 +1,26 @@
 package com.example.mymangadexreader.data
 
 import android.content.Context
-import android.content.SharedPreferences
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
+import com.example.mymangadexreader.data.local.AppDatabase
+import com.example.mymangadexreader.data.local.ChapterPageProgressEntity
+import com.example.mymangadexreader.data.local.ReadChapterEntity
+import com.example.mymangadexreader.data.local.ReadingHistoryEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.ConcurrentHashMap
 
 object ReadingHistoryManager {
 
-    private const val PREFS_NAME = "reading_history"
-    private const val KEY_ENTRIES = "entries"
-    private const val KEY_READ_CHAPTERS = "read_chapters"
-    private const val KEY_CHAPTER_PAGES = "chapter_pages"
-    private const val MAX_ENTRIES = 50
-    private const val MAX_CHAPTER_PAGES = 200
-
-    private lateinit var prefs: SharedPreferences
-    private val gson = Gson()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var db: AppDatabase? = null
 
     private val _entries = MutableStateFlow<List<ReadingHistoryEntry>>(emptyList())
     val entriesFlow: StateFlow<List<ReadingHistoryEntry>> = _entries.asStateFlow()
@@ -27,13 +29,30 @@ object ReadingHistoryManager {
     private val _readChapterIds = MutableStateFlow<Set<String>>(emptySet())
     val readChapterIdsFlow: StateFlow<Set<String>> = _readChapterIds.asStateFlow()
 
-    private val chapterPages = LinkedHashMap<String, Int>()
+    private val chapterPages = ConcurrentHashMap<String, Int>()
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        loadFromPrefs()
-        loadReadChaptersFromPrefs()
-        loadChapterPagesFromPrefs()
+        if (db != null) return
+        val database = AppDatabase.getInstance(context)
+        db = database
+
+        // Initial synchronous load for instant availability on first frame
+        runBlocking(Dispatchers.IO) {
+            _entries.value = database.readingHistoryDao().getAll().map { it.toModel() }
+            _readChapterIds.value = database.readChapterDao().getAllIds().toSet()
+            database.chapterPageProgressDao().getAll().forEach {
+                chapterPages[it.chapterId] = it.currentPage
+            }
+        }
+
+        // Observe Room updates reactively
+        database.readingHistoryDao().observeAll()
+            .onEach { list -> _entries.value = list.map { it.toModel() } }
+            .launchIn(scope)
+
+        database.readChapterDao().observeAllIds()
+            .onEach { ids -> _readChapterIds.value = ids.toSet() }
+            .launchIn(scope)
     }
 
     fun getSavedPage(chapterId: String): Int {
@@ -44,94 +63,93 @@ object ReadingHistoryManager {
 
     fun isChapterRead(chapterId: String): Boolean = chapterId in _readChapterIds.value
 
-    fun markChapterAsRead(chapterId: String) {
-        if (!::prefs.isInitialized) return
+    fun markChapterAsRead(chapterId: String, mangaId: String? = null) {
         val current = _readChapterIds.value.toMutableSet()
         if (current.add(chapterId)) {
             _readChapterIds.value = current
-            prefs.edit().putString(KEY_READ_CHAPTERS, gson.toJson(current.toList())).apply()
+        }
+        db?.let { database ->
+            scope.launch {
+                database.readChapterDao().insert(ReadChapterEntity(chapterId = chapterId, mangaId = mangaId))
+            }
+        }
+    }
+
+    fun markChaptersReadBatch(chapterIds: List<String>, mangaId: String? = null) {
+        if (chapterIds.isEmpty()) return
+        _readChapterIds.value = _readChapterIds.value + chapterIds
+        db?.let { database ->
+            scope.launch {
+                database.readChapterDao().insertAll(
+                    chapterIds.map { ReadChapterEntity(chapterId = it, mangaId = mangaId) }
+                )
+            }
+        }
+    }
+
+    fun markChaptersUnreadBatch(chapterIds: List<String>) {
+        if (chapterIds.isEmpty()) return
+        _readChapterIds.value = _readChapterIds.value - chapterIds.toSet()
+        db?.let { database ->
+            scope.launch {
+                database.readChapterDao().deleteByIds(chapterIds)
+            }
         }
     }
 
     fun getReadChapterIdsForManga(mangaChapterIds: List<String>): Set<String> =
         _readChapterIds.value.intersect(mangaChapterIds.toSet())
 
-    /** Lưu entry mới (hoặc cập nhật nếu cùng mangaId để nhóm theo manga) */
+    /** Lưu entry mới (cập nhật theo mangaId, không giới hạn số lượng) */
     fun saveEntry(entry: ReadingHistoryEntry) {
-        markChapterAsRead(entry.chapterId)
-        if (!::prefs.isInitialized) return
+        markChapterAsRead(entry.chapterId, entry.mangaId)
         val current = _entries.value.toMutableList()
-        // Remove old entry for same manga (keep only latest chapter per manga)
         current.removeAll { it.mangaId == entry.mangaId }
         current.add(0, entry)
-        if (current.size > MAX_ENTRIES) current.subList(MAX_ENTRIES, current.size).clear()
         _entries.value = current
-        saveToPrefs(current)
+
+        db?.let { database ->
+            scope.launch {
+                database.readingHistoryDao().upsert(ReadingHistoryEntity.fromModel(entry))
+            }
+        }
     }
 
     /** Cập nhật tiến trình đọc */
     fun updateProgress(chapterId: String, currentPage: Int, totalPages: Int) {
-        if (!::prefs.isInitialized) return
         markChapterAsRead(chapterId)
-        saveChapterPage(chapterId, currentPage)
+        chapterPages[chapterId] = currentPage
+        val now = System.currentTimeMillis()
         val current = _entries.value.toMutableList()
         val idx = current.indexOfFirst { it.chapterId == chapterId }
         if (idx >= 0) {
             current[idx] = current[idx].copy(
                 currentPage = currentPage,
                 totalPages = totalPages,
-                lastReadAt = System.currentTimeMillis()
+                lastReadAt = now
             )
             _entries.value = current
-            saveToPrefs(current)
         }
-    }
-
-    private fun saveChapterPage(chapterId: String, page: Int) {
-        chapterPages.remove(chapterId)
-        chapterPages[chapterId] = page
-        if (chapterPages.size > MAX_CHAPTER_PAGES) {
-            val oldestKey = chapterPages.keys.firstOrNull()
-            if (oldestKey != null) chapterPages.remove(oldestKey)
-        }
-        prefs.edit().putString(KEY_CHAPTER_PAGES, gson.toJson(chapterPages)).apply()
-    }
-
-    private fun loadChapterPagesFromPrefs() {
-        val json = prefs.getString(KEY_CHAPTER_PAGES, null) ?: return
-        val type = object : TypeToken<LinkedHashMap<String, Int>>() {}.type
-        try {
-            val loaded: LinkedHashMap<String, Int>? = gson.fromJson(json, type)
-            if (loaded != null) {
-                chapterPages.clear()
-                chapterPages.putAll(loaded)
+        db?.let { database ->
+            scope.launch {
+                database.chapterPageProgressDao().upsert(
+                    ChapterPageProgressEntity(chapterId = chapterId, currentPage = currentPage, updatedAt = now)
+                )
+                database.readingHistoryDao().updateProgressByChapterId(
+                    chapterId = chapterId,
+                    currentPage = currentPage,
+                    totalPages = totalPages,
+                    lastReadAt = now
+                )
             }
-        } catch (_: Exception) {
         }
     }
 
-    private fun loadFromPrefs() {
-        val json = prefs.getString(KEY_ENTRIES, null) ?: return
-        val type = object : TypeToken<List<ReadingHistoryEntry>>() {}.type
-        _entries.value = try {
-            gson.fromJson(json, type) ?: emptyList()
-        } catch (e: Exception) {
-            emptyList()
+    fun deleteEntry(mangaId: String) {
+        _entries.value = _entries.value.filterNot { it.mangaId == mangaId }
+        db?.let { database ->
+            scope.launch { database.readingHistoryDao().deleteByMangaId(mangaId) }
         }
-    }
-
-    private fun loadReadChaptersFromPrefs() {
-        val json = prefs.getString(KEY_READ_CHAPTERS, null) ?: return
-        val type = object : TypeToken<List<String>>() {}.type
-        _readChapterIds.value = try {
-            (gson.fromJson<List<String>>(json, type) ?: emptyList()).toSet()
-        } catch (e: Exception) {
-            emptySet()
-        }
-    }
-
-    private fun saveToPrefs(entries: List<ReadingHistoryEntry>) {
-        prefs.edit().putString(KEY_ENTRIES, gson.toJson(entries)).apply()
     }
 
     fun getChapterPagesSnapshot(): Map<String, Int> = chapterPages.toMap()
@@ -143,29 +161,24 @@ object ReadingHistoryManager {
     ) {
         val mergedEntries = (entries + _entries.value)
             .distinctBy { it.mangaId }
-            .take(MAX_ENTRIES)
+            .sortedByDescending { it.lastReadAt }
         _entries.value = mergedEntries
 
         val mergedRead = _readChapterIds.value + readChapterIds
         _readChapterIds.value = mergedRead
 
         restoredChapterPages.forEach { (k, v) ->
-            if (!chapterPages.containsKey(k)) {
-                chapterPages[k] = v
-            }
-        }
-        while (chapterPages.size > MAX_CHAPTER_PAGES) {
-            val oldest = chapterPages.keys.firstOrNull() ?: break
-            chapterPages.remove(oldest)
+            chapterPages.putIfAbsent(k, v)
         }
 
-        if (::prefs.isInitialized) {
-            prefs.edit()
-                .putString(KEY_ENTRIES, gson.toJson(mergedEntries))
-                .putString(KEY_READ_CHAPTERS, gson.toJson(mergedRead.toList()))
-                .putString(KEY_CHAPTER_PAGES, gson.toJson(chapterPages))
-                .apply()
+        db?.let { database ->
+            scope.launch {
+                database.readingHistoryDao().upsertAll(mergedEntries.map { ReadingHistoryEntity.fromModel(it) })
+                database.readChapterDao().insertAll(mergedRead.map { ReadChapterEntity(chapterId = it) })
+                database.chapterPageProgressDao().upsertAll(
+                    chapterPages.map { (id, page) -> ChapterPageProgressEntity(chapterId = id, currentPage = page) }
+                )
+            }
         }
     }
 }
-
