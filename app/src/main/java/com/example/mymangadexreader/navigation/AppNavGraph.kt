@@ -2,12 +2,16 @@ package com.example.mymangadexreader.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.data.worker.ChapterUpdateWorker
 import com.example.mymangadexreader.ui.screens.AuthorMangaScreen
 import com.example.mymangadexreader.ui.screens.DownloadsScreen
@@ -20,6 +24,10 @@ import com.example.mymangadexreader.ui.screens.ReaderScreen
 import com.example.mymangadexreader.ui.screens.SettingsScreen
 import com.example.mymangadexreader.ui.screens.StatsScreen
 import com.example.mymangadexreader.ui.screens.UpdatesScreen
+import com.example.mymangadexreader.ui.screens.secret.SecretDetailScreen
+import com.example.mymangadexreader.ui.screens.secret.SecretMainScreen
+import com.example.mymangadexreader.ui.screens.secret.SecretReaderScreen
+import com.example.mymangadexreader.ui.screens.secret.SecretTaggedScreen
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -37,6 +45,13 @@ object Routes {
     const val PUBLIC_MDLIST = "public_list/{listId}"
     const val READER = "reader/{chapterId}/{chapterTitle}"
 
+    // Isolated Secret Mode sub-graph
+    const val SECRET_GRAPH = "secret_graph"
+    const val SECRET_MAIN = "secret/main"
+    const val SECRET_DETAIL = "secret/detail/{galleryId}"
+    const val SECRET_TAGGED = "secret/tagged/{tagId}/{tagName}"
+    const val SECRET_READER = "secret/reader/{galleryId}/{initialPage}"
+
     fun mangaDetail(mangaId: String) = "manga/$mangaId"
     fun authorManga(authorId: String, authorName: String): String {
         val encoded = URLEncoder.encode(authorName, StandardCharsets.UTF_8.toString())
@@ -51,6 +66,13 @@ object Routes {
         val encoded = URLEncoder.encode(chapterTitle, StandardCharsets.UTF_8.toString())
         return "reader/$chapterId/$encoded"
     }
+
+    fun secretDetail(galleryId: Long) = "secret/detail/$galleryId"
+    fun secretTagged(tagId: Long, tagName: String): String {
+        val encoded = URLEncoder.encode(tagName, StandardCharsets.UTF_8.toString())
+        return "secret/tagged/$tagId/$encoded"
+    }
+    fun secretReader(galleryId: Long, initialPage: Int = -1) = "secret/reader/$galleryId/$initialPage"
 }
 
 @Composable
@@ -59,6 +81,13 @@ fun AppNavGraph(
     onConsumePendingListId: () -> Unit = {}
 ) {
     val navController = rememberNavController()
+    val isSecretUnlocked by SecretModeManager.isUnlockedFlow.collectAsStateWithLifecycle()
+
+    LaunchedEffect(isSecretUnlocked) {
+        if (!isSecretUnlocked) {
+            navController.popBackStack(Routes.SECRET_GRAPH, inclusive = true)
+        }
+    }
 
     LaunchedEffect(pendingListId) {
         if (!pendingListId.isNullOrBlank()) {
@@ -147,6 +176,13 @@ fun AppNavGraph(
                 onDownloadsClick = { navController.navigate(Routes.DOWNLOADS) },
                 onBackgroundSettingsChanged = { enabled, intervalHours ->
                     ChapterUpdateWorker.schedule(context, enabled, intervalHours)
+                },
+                onOpenSecretMode = {
+                    if (SecretModeManager.isUnlocked) {
+                        navController.navigate(Routes.SECRET_GRAPH) {
+                            launchSingleTop = true
+                        }
+                    }
                 }
             )
         }
@@ -273,6 +309,92 @@ fun AppNavGraph(
                     }
                 }
             )
+        }
+
+        navigation(
+            startDestination = Routes.SECRET_MAIN,
+            route = Routes.SECRET_GRAPH
+        ) {
+            val exitSecretToMain: () -> Unit = {
+                navController.popBackStack(Routes.SECRET_GRAPH, inclusive = true)
+            }
+
+            composable(Routes.SECRET_MAIN) {
+                if (!SecretModeManager.isUnlocked) return@composable
+                SecretMainScreen(
+                    onGalleryClick = { galleryId ->
+                        navController.navigate(Routes.secretDetail(galleryId))
+                    },
+                    onOpenTag = { tagId, tagName ->
+                        navController.navigate(Routes.secretTagged(tagId, tagName))
+                    },
+                    onOpenReader = { galleryId, initialPage ->
+                        navController.navigate(Routes.secretReader(galleryId, initialPage))
+                    },
+                    onLockExit = exitSecretToMain
+                )
+            }
+
+            composable(
+                route = Routes.SECRET_DETAIL,
+                arguments = listOf(navArgument("galleryId") { type = NavType.LongType })
+            ) { backStackEntry ->
+                if (!SecretModeManager.isUnlocked) return@composable
+                val galleryId = backStackEntry.arguments?.getLong("galleryId") ?: return@composable
+                SecretDetailScreen(
+                    galleryId = galleryId,
+                    onBack = { navController.popBackStack() },
+                    onOpenReader = { gid, initialPage ->
+                        navController.navigate(Routes.secretReader(gid, initialPage))
+                    },
+                    onOpenGallery = { targetId ->
+                        navController.navigate(Routes.secretDetail(targetId))
+                    },
+                    onOpenTag = { tagId, tagName ->
+                        navController.navigate(Routes.secretTagged(tagId, tagName))
+                    },
+                    onLockExit = exitSecretToMain
+                )
+            }
+
+            composable(
+                route = Routes.SECRET_TAGGED,
+                arguments = listOf(
+                    navArgument("tagId") { type = NavType.LongType },
+                    navArgument("tagName") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                if (!SecretModeManager.isUnlocked) return@composable
+                val tagId = backStackEntry.arguments?.getLong("tagId") ?: return@composable
+                val encoded = backStackEntry.arguments?.getString("tagName") ?: ""
+                val tagName = URLDecoder.decode(encoded, StandardCharsets.UTF_8.toString())
+                SecretTaggedScreen(
+                    tagId = tagId,
+                    tagName = tagName,
+                    onBack = { navController.popBackStack() },
+                    onGalleryClick = { galleryId ->
+                        navController.navigate(Routes.secretDetail(galleryId))
+                    }
+                )
+            }
+
+            composable(
+                route = Routes.SECRET_READER,
+                arguments = listOf(
+                    navArgument("galleryId") { type = NavType.LongType },
+                    navArgument("initialPage") { type = NavType.IntType }
+                )
+            ) { backStackEntry ->
+                if (!SecretModeManager.isUnlocked) return@composable
+                val galleryId = backStackEntry.arguments?.getLong("galleryId") ?: return@composable
+                val initialPage = backStackEntry.arguments?.getInt("initialPage") ?: -1
+                SecretReaderScreen(
+                    galleryId = galleryId,
+                    initialPage = initialPage,
+                    onBack = { navController.popBackStack() },
+                    onLockExit = exitSecretToMain
+                )
+            }
         }
     }
 }

@@ -249,7 +249,7 @@ private fun RecentlyReadItem(
     }
 }
 
-private fun formatRelativeTime(timestamp: Long): String {
+internal fun formatRelativeTime(timestamp: Long): String {
     val diff = System.currentTimeMillis() - timestamp
     return when {
         diff < 60_000 -> "Vừa xong"

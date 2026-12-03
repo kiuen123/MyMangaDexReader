@@ -1,0 +1,334 @@
+package com.example.mymangadexreader.ui.screens.secret
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import com.example.mymangadexreader.data.secret.PasswordVerifyResult
+import com.example.mymangadexreader.data.secret.SecretAuthManager
+import com.example.mymangadexreader.data.secret.SecretModeManager
+
+enum class SecretAuthDialogMode {
+    SETUP,
+    UNLOCK,
+    CHANGE_PASSWORD
+}
+
+private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
+    is FragmentActivity -> this
+    is ContextWrapper -> baseContext.findFragmentActivity()
+    else -> null
+}
+
+private fun canUseBiometricOrCredential(context: Context): Int? {
+    val manager = BiometricManager.from(context)
+    val bio = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+        BiometricManager.Authenticators.BIOMETRIC_WEAK
+    if (manager.canAuthenticate(bio) == BiometricManager.BIOMETRIC_SUCCESS) {
+        return bio
+    }
+    val deviceCred = BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    if (manager.canAuthenticate(deviceCred) == BiometricManager.BIOMETRIC_SUCCESS) {
+        return deviceCred
+    }
+    return null
+}
+
+private fun launchSecretBiometricPrompt(
+    activity: FragmentActivity,
+    allowedAuthenticators: Int,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit
+) {
+    SecretModeManager.suppressNextAutoLock()
+    val executor = ContextCompat.getMainExecutor(activity)
+    val prompt = BiometricPrompt(
+        activity,
+        executor,
+        object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                onSuccess()
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                if (errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
+                    errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                    errorCode != BiometricPrompt.ERROR_CANCELED
+                ) {
+                    onError(errString.toString())
+                }
+            }
+        }
+    )
+
+    val builder = BiometricPrompt.PromptInfo.Builder()
+        .setTitle("Xác thực khu vực riêng tư")
+        .setSubtitle("Dùng sinh trắc học hoặc nhập mật khẩu riêng")
+        .setAllowedAuthenticators(allowedAuthenticators)
+
+    if ((allowedAuthenticators and BiometricManager.Authenticators.DEVICE_CREDENTIAL) == 0) {
+        builder.setNegativeButtonText("Dùng mật khẩu")
+    }
+
+    prompt.authenticate(builder.build())
+}
+
+@Composable
+fun SecretUnlockDialog(
+    mode: SecretAuthDialogMode,
+    onDismiss: () -> Unit,
+    onSuccess: () -> Unit
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findFragmentActivity() }
+    val supportedAuth = remember(context) { canUseBiometricOrCredential(context) }
+
+    var currentPassword by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var allowBiometric by remember { mutableStateOf(SecretAuthManager.biometricEnabled) }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val triggerBiometric: () -> Unit = {
+        if (activity != null && supportedAuth != null) {
+            launchSecretBiometricPrompt(
+                activity = activity,
+                allowedAuthenticators = supportedAuth,
+                onSuccess = {
+                    SecretModeManager.unlockWithBiometricSucceeded()
+                    onSuccess()
+                },
+                onError = { msg -> errorMessage = msg }
+            )
+        }
+    }
+
+    LaunchedEffect(mode) {
+        if (mode == SecretAuthDialogMode.UNLOCK &&
+            SecretAuthManager.biometricEnabled &&
+            supportedAuth != null &&
+            activity != null
+        ) {
+            triggerBiometric()
+        }
+    }
+
+    val submitAction: () -> Unit = {
+        errorMessage = null
+        when (mode) {
+            SecretAuthDialogMode.SETUP -> {
+                when {
+                    password.length < 4 -> errorMessage = "Mật khẩu phải có ít nhất 4 ký tự"
+                    password != confirmPassword -> errorMessage = "Mật khẩu xác nhận không khớp"
+                    else -> {
+                        SecretModeManager.setupAndUnlock(password, allowBiometric)
+                        onSuccess()
+                    }
+                }
+            }
+
+            SecretAuthDialogMode.UNLOCK -> {
+                if (password.isBlank()) {
+                    errorMessage = "Vui lòng nhập mật khẩu"
+                } else {
+                    when (val res = SecretModeManager.unlockWithPassword(password)) {
+                        PasswordVerifyResult.Success -> onSuccess()
+                        is PasswordVerifyResult.WrongPassword ->
+                            errorMessage = "Sai mật khẩu (còn ${res.attemptsRemaining} lần thử)"
+                        is PasswordVerifyResult.LockedOut ->
+                            errorMessage = "Nhập sai quá nhiều lần. Thử lại sau ${res.remainingSeconds} giây"
+                        PasswordVerifyResult.NotConfigured ->
+                            errorMessage = "Chưa thiết lập mật khẩu"
+                    }
+                }
+            }
+
+            SecretAuthDialogMode.CHANGE_PASSWORD -> {
+                when {
+                    currentPassword.isBlank() -> errorMessage = "Vui lòng nhập mật khẩu hiện tại"
+                    SecretAuthManager.verifyPassword(currentPassword) !is PasswordVerifyResult.Success ->
+                        errorMessage = "Mật khẩu hiện tại không đúng"
+                    password.length < 4 -> errorMessage = "Mật khẩu mới phải có ít nhất 4 ký tự"
+                    password != confirmPassword -> errorMessage = "Mật khẩu xác nhận không khớp"
+                    else -> {
+                        SecretAuthManager.setPassword(password)
+                        SecretAuthManager.biometricEnabled = allowBiometric
+                        onSuccess()
+                    }
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = if (mode == SecretAuthDialogMode.UNLOCK) Icons.Default.Lock else Icons.Default.Key,
+                contentDescription = null
+            )
+        },
+        title = {
+            Text(
+                text = when (mode) {
+                    SecretAuthDialogMode.SETUP -> "Thiết lập mật khẩu riêng tư"
+                    SecretAuthDialogMode.UNLOCK -> "Xác thực mở khóa"
+                    SecretAuthDialogMode.CHANGE_PASSWORD -> "Đổi mật khẩu riêng tư"
+                },
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = when (mode) {
+                        SecretAuthDialogMode.SETUP ->
+                            "Tạo mật khẩu riêng để mở khu vực ẩn. Khi tắt ứng dụng sẽ tự động quay về chế độ bình thường."
+                        SecretAuthDialogMode.UNLOCK ->
+                            "Nhập mật khẩu riêng hoặc xác thực sinh trắc học để tiếp tục."
+                        SecretAuthDialogMode.CHANGE_PASSWORD ->
+                            "Nhập mật khẩu hiện tại và đặt mật khẩu mới."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (mode == SecretAuthDialogMode.CHANGE_PASSWORD) {
+                    OutlinedTextField(
+                        value = currentPassword,
+                        onValueChange = { currentPassword = it; errorMessage = null },
+                        label = { Text("Mật khẩu hiện tại") },
+                        singleLine = true,
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Next
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it; errorMessage = null },
+                    label = {
+                        Text(
+                            if (mode == SecretAuthDialogMode.UNLOCK) "Mật khẩu"
+                            else "Mật khẩu mới (tối thiểu 4 ký tự)"
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = null
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = if (mode == SecretAuthDialogMode.UNLOCK) ImeAction.Done else ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { if (mode == SecretAuthDialogMode.UNLOCK) submitAction() }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (mode == SecretAuthDialogMode.SETUP || mode == SecretAuthDialogMode.CHANGE_PASSWORD) {
+                    OutlinedTextField(
+                        value = confirmPassword,
+                        onValueChange = { confirmPassword = it; errorMessage = null },
+                        label = { Text("Xác nhận mật khẩu") },
+                        singleLine = true,
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submitAction() }),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (supportedAuth != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Cho phép mở bằng sinh trắc học",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = allowBiometric,
+                                onCheckedChange = { allowBiometric = it }
+                            )
+                        }
+                    }
+                }
+
+                if (mode == SecretAuthDialogMode.UNLOCK && SecretAuthManager.biometricEnabled && supportedAuth != null) {
+                    OutlinedButton(
+                        onClick = triggerBiometric,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Xác thực sinh trắc học")
+                    }
+                }
+
+                errorMessage?.let { msg ->
+                    Text(
+                        text = msg,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = submitAction) {
+                Text(
+                    when (mode) {
+                        SecretAuthDialogMode.SETUP -> "Lưu & Mở"
+                        SecretAuthDialogMode.UNLOCK -> "Mở khóa"
+                        SecretAuthDialogMode.CHANGE_PASSWORD -> "Cập nhật"
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Hủy")
+            }
+        }
+    )
+}

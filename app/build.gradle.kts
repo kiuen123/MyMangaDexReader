@@ -48,8 +48,10 @@ android {
         debug {
             val clientId = localProps.getProperty("MANGADEX_CLIENT_ID") ?: ""
             val clientSecret = localProps.getProperty("MANGADEX_CLIENT_SECRET") ?: ""
+            val nhentaiTestKey = localProps.getProperty("NHENTAI_TEST_API_KEY") ?: ""
             buildConfigField("String", "MANGADEX_CLIENT_ID", "\"$clientId\"")
             buildConfigField("String", "MANGADEX_CLIENT_SECRET", "\"$clientSecret\"")
+            buildConfigField("String", "NHENTAI_TEST_API_KEY", "\"$nhentaiTestKey\"")
         }
         release {
             isMinifyEnabled = true
@@ -59,6 +61,7 @@ android {
             signingConfig = releaseConfig
             buildConfigField("String", "MANGADEX_CLIENT_ID", "\"\"")
             buildConfigField("String", "MANGADEX_CLIENT_SECRET", "\"\"")
+            buildConfigField("String", "NHENTAI_TEST_API_KEY", "\"\"")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -91,6 +94,7 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)
     implementation(libs.okhttp.logging)
+    implementation(libs.okhttp.dnsoverhttps)
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.room.runtime)

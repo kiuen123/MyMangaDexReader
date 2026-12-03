@@ -36,6 +36,11 @@ import com.example.mymangadexreader.data.SearchFilterManager
 import com.example.mymangadexreader.data.UpdateNotificationManager
 import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.repository.MangaRepository
+import com.example.mymangadexreader.data.secret.SecretAuthManager
+import com.example.mymangadexreader.data.secret.SecretFavoritesManager
+import com.example.mymangadexreader.data.secret.SecretModeManager
+import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
+import com.example.mymangadexreader.data.secret.SecretTagCatalogManager
 import com.example.mymangadexreader.data.worker.ChapterUpdateWorker
 import com.example.mymangadexreader.navigation.AppNavGraph
 import com.example.mymangadexreader.ui.components.AppUpdateDialog
@@ -70,6 +75,10 @@ class MainActivity : FragmentActivity() {
         NetworkMonitor.init(applicationContext)
         UpdateNotificationManager.init(applicationContext)
         SearchFilterManager.init(applicationContext)
+        SecretAuthManager.init(applicationContext)
+        SecretReadingHistoryManager.init()
+        SecretFavoritesManager.init()
+        SecretTagCatalogManager.init(applicationContext)
         ChapterUpdateWorker.schedule(
             applicationContext,
             AppPreferences.backgroundUpdatesEnabled,
@@ -95,6 +104,7 @@ class MainActivity : FragmentActivity() {
         setContent {
             val themeMode by ThemePreference.themeModeFlow.collectAsStateWithLifecycle()
             val hideInRecents by AppPreferences.hideInRecentsFlow.collectAsStateWithLifecycle()
+            val isSecretUnlocked by SecretModeManager.isUnlockedFlow.collectAsStateWithLifecycle()
             val isUnlocked by isUnlockedState
             val availableUpdate by availableAppUpdateState
 
@@ -108,8 +118,8 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            LaunchedEffect(hideInRecents) {
-                if (hideInRecents) {
+            LaunchedEffect(hideInRecents, isSecretUnlocked) {
+                if (hideInRecents || isSecretUnlocked) {
                     window.setFlags(
                         WindowManager.LayoutParams.FLAG_SECURE,
                         WindowManager.LayoutParams.FLAG_SECURE
@@ -186,12 +196,26 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (SecretModeManager.isUnlocked &&
+            SecretAuthManager.autoLockOnBackground &&
+            !isChangingConfigurations &&
+            !SecretModeManager.consumeSuppressAutoLock()
+        ) {
+            SecretModeManager.lock(applicationContext)
+        }
         lifecycleScope.launch {
             runCatching {
                 ContinueReadingWidget().updateAll(applicationContext)
                 UpdatesWidget().updateAll(applicationContext)
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (!isChangingConfigurations && SecretModeManager.isUnlocked) {
+            SecretModeManager.lock(applicationContext)
+        }
+        super.onDestroy()
     }
 
     private fun promptBiometricUnlock() {

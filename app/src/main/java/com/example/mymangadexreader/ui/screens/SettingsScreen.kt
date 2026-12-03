@@ -22,7 +22,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,8 +39,12 @@ import com.example.mymangadexreader.data.AppUpdateCheckResult
 import com.example.mymangadexreader.data.AppUpdateManager
 import com.example.mymangadexreader.data.BackupManager
 import com.example.mymangadexreader.data.LanguagePreference
+import com.example.mymangadexreader.data.secret.SecretAuthManager
+import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.ui.components.AppUpdateDialog
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
+import com.example.mymangadexreader.ui.screens.secret.SecretAuthDialogMode
+import com.example.mymangadexreader.ui.screens.secret.SecretUnlockDialog
 import com.example.mymangadexreader.ui.theme.ThemePreference
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -47,9 +54,11 @@ import java.util.Locale
 fun SettingsScreen(
     onBack: () -> Unit,
     onDownloadsClick: () -> Unit = {},
-    onBackgroundSettingsChanged: (enabled: Boolean, intervalHours: Long) -> Unit = { _, _ -> }
+    onBackgroundSettingsChanged: (enabled: Boolean, intervalHours: Long) -> Unit = { _, _ -> },
+    onOpenSecretMode: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val themeMode by ThemePreference.themeModeFlow.collectAsStateWithLifecycle()
     val currentLanguage by LanguagePreference.selectedLanguageFlow.collectAsStateWithLifecycle()
 
@@ -75,6 +84,11 @@ fun SettingsScreen(
     var availableAppUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
     var cacheSizeBytes by remember { mutableLongStateOf(getCoilCacheSizeBytes(context)) }
     var snackbarMessage by remember { mutableStateOf<String?>(null) }
+    val isSecretUnlocked by SecretModeManager.isUnlockedFlow.collectAsStateWithLifecycle()
+    var secretDialogMode by remember { mutableStateOf<SecretAuthDialogMode?>(null) }
+    var secretTapCount by remember { mutableIntStateOf(0) }
+    var lastSecretTapMs by remember { mutableLongStateOf(0L) }
+    var autoLockOnBg by remember { mutableStateOf(SecretAuthManager.autoLockOnBackground) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -117,6 +131,7 @@ fun SettingsScreen(
 
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage ?: return@LaunchedEffect
+        snackbarHostState.currentSnackbarData?.dismiss()
         snackbarHostState.showSnackbar(msg)
         snackbarMessage = null
     }
@@ -135,6 +150,21 @@ fun SettingsScreen(
             showSkipButton = true,
             onDismiss = { availableAppUpdate = null },
             onInstallError = { snackbarMessage = it }
+        )
+    }
+
+    secretDialogMode?.let { dialogMode ->
+        SecretUnlockDialog(
+            mode = dialogMode,
+            onDismiss = { secretDialogMode = null },
+            onSuccess = {
+                secretDialogMode = null
+                if (dialogMode == SecretAuthDialogMode.CHANGE_PASSWORD) {
+                    snackbarMessage = "Đã cập nhật mật khẩu riêng tư"
+                } else {
+                    onOpenSecretMode()
+                }
+            }
         )
     }
 
@@ -496,12 +526,84 @@ fun SettingsScreen(
                 )
             }
 
+            // ── Quản lý chế độ bí mật (chỉ hiển thị khi đã mở khóa) ──
+            if (isSecretUnlocked) {
+                SettingsSectionCard(title = "Chế độ riêng tư", icon = Icons.Default.Lock) {
+                    SettingsSwitchRow(
+                        title = "Tự khóa khi thu nhỏ ứng dụng",
+                        subtitle = "Tự động quay về chế độ bình thường khi chuyển sang app khác",
+                        checked = autoLockOnBg,
+                        onCheckedChange = {
+                            autoLockOnBg = it
+                            SecretAuthManager.autoLockOnBackground = it
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onOpenSecretMode,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Mở kho")
+                        }
+                        OutlinedButton(
+                            onClick = { secretDialogMode = SecretAuthDialogMode.CHANGE_PASSWORD },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Đổi mật khẩu")
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            SecretModeManager.lock(context)
+                            snackbarMessage = "Đã khóa và trở về chế độ bình thường"
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Khóa & Về bình thường ngay")
+                    }
+                }
+            }
+
             // ── Cập nhật ứng dụng ──
             SettingsSectionCard(title = "Cập nhật ứng dụng", icon = Icons.Default.SystemUpdate) {
                 Text(
                     text = "Phiên bản hiện tại: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            val now = System.currentTimeMillis()
+                            val nextCount = if (now - lastSecretTapMs > 2_000L) 1 else secretTapCount + 1
+                            lastSecretTapMs = now
+                            if (nextCount >= 5) {
+                                secretTapCount = 0
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                if (SecretModeManager.isUnlocked) {
+                                    onOpenSecretMode()
+                                } else {
+                                    secretDialogMode = if (SecretAuthManager.isPasswordConfigured()) {
+                                        SecretAuthDialogMode.UNLOCK
+                                    } else {
+                                        SecretAuthDialogMode.SETUP
+                                    }
+                                }
+                            } else {
+                                secretTapCount = nextCount
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (nextCount >= 3) {
+                                    snackbarMessage = "Còn ${5 - nextCount} lần chạm nữa..."
+                                }
+                            }
+                        }
+                        .padding(vertical = 8.dp, horizontal = 4.dp)
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingsSwitchRow(

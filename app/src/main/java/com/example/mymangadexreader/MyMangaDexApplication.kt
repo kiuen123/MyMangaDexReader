@@ -14,6 +14,10 @@ import com.example.mymangadexreader.data.UpdateNotificationManager
 import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.local.AppDatabase
 import com.example.mymangadexreader.data.local.LegacyDataMigration
+import com.example.mymangadexreader.data.secret.SecretAuthManager
+import com.example.mymangadexreader.data.secret.SecretFavoritesManager
+import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
+import com.example.mymangadexreader.data.secret.SecretTagCatalogManager
 import com.example.mymangadexreader.ui.theme.ThemePreference
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.runBlocking
@@ -40,5 +44,9 @@ class MyMangaDexApplication : Application() {
         NetworkMonitor.init(applicationContext)
         UpdateNotificationManager.init(applicationContext)
         SearchFilterManager.init(applicationContext)
+        SecretAuthManager.init(applicationContext)
+        SecretReadingHistoryManager.init()
+        SecretFavoritesManager.init()
+        SecretTagCatalogManager.init(applicationContext)
     }
 }
