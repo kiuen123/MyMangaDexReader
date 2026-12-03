@@ -2,6 +2,8 @@
 
 Ứng dụng đọc manga cho Android viết bằng **Kotlin** và **Jetpack Compose (Material 3)**, kết nối trực tiếp với **MangaDex API v5**.
 
+> **Ghi chú:** Toàn bộ dự án được viết và phát triển bởi AI.
+
 - **Phiên bản hiện tại:** `v0.0.7` (`versionCode = 7`)
 - **Tải bản cài đặt:** [GitHub Releases](https://github.com/kiuen123/MyMangaDexReader/releases/tag/v0.0.7)
 - **Yêu cầu hệ thống:** Android 8.0+ (`minSdk = 26`, `targetSdk = 36`)
