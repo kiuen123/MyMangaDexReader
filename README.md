@@ -108,7 +108,7 @@ app/src/main/java/com/example/mymangadexreader/
    ```
    *(Nếu dùng Gradle cài sẵn trên máy Windows khi chưa có `gradle-wrapper.jar`, chạy trực tiếp qua `gradle` / `gradle.bat` với các task tương ứng.)*
 4. **Ký bản Release:**
-   - `buildTypes.release` được cấu hình sẵn `signingConfig = signingConfigs.getByName("debug")` để tạo trực tiếp `app/build/outputs/apk/release/app-release.apk` đã ký bằng `debug.keystore` cục bộ (`~/.android/debug.keystore`), tương thích cập nhật trực tiếp qua tính năng tự cập nhật trong app. Khi đổi máy build, cần sao lưu giữ nguyên file `debug.keystore` này để tránh xung đột chữ ký.
+   - `buildTypes.release` tự động ưu tiên dùng `keystore/release.keystore` nằm ngay trong thư mục dự án trên ổ D (đã được `.gitignore` loại trừ khỏi Git) để tạo `app/build/outputs/apk/release/app-release.apk` giữ nguyên chữ ký qua mọi phiên bản cập nhật trong app. Khi sao chép/di chuyển dự án sang máy khác, chỉ cần mang theo thư mục `keystore/` này.
 
 ---
 

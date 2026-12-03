@@ -47,4 +47,7 @@ replay_pid*
 
 .artifacts
 *.apk
+*.keystore
+*.jks
+/keystore/
 .agents/

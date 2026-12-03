@@ -32,6 +32,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            val keystoreFile = rootProject.file("keystore/release.keystore")
+            if (keystoreFile.exists()) {
+                storeFile = keystoreFile
+                storePassword = localProps.getProperty("RELEASE_STORE_PASSWORD") ?: "android"
+                keyAlias = localProps.getProperty("RELEASE_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = localProps.getProperty("RELEASE_KEY_PASSWORD") ?: "android"
+            }
+        }
+    }
+
     buildTypes {
         debug {
             val clientId = localProps.getProperty("MANGADEX_CLIENT_ID") ?: ""
@@ -42,7 +54,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            val releaseConfig = signingConfigs.findByName("release")?.takeIf { it.storeFile?.exists() == true }
+                ?: signingConfigs.getByName("debug")
+            signingConfig = releaseConfig
             buildConfigField("String", "MANGADEX_CLIENT_ID", "\"\"")
             buildConfigField("String", "MANGADEX_CLIENT_SECRET", "\"\"")
             proguardFiles(
