@@ -800,6 +800,133 @@ class MangaDexReaderUnitTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun appUpdateManager_fallsBackToGitHubWebOnHttp403AndDetectsUpdate() = runBlocking {
+        val server = MockWebServer()
+        // 1. Primary GitHub REST API returns 403 rate limit
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(403)
+                .addHeader("X-RateLimit-Remaining", "0")
+                .setBody("""{"message":"API rate limit exceeded"}""")
+        )
+        // 2. Fallback /releases/latest returns 302 redirect to /releases/tag/v0.0.9
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", "/kiuen123/MyMangaDexReader/releases/tag/v0.0.9")
+        )
+        // 3. Fallback /releases/expanded_assets/v0.0.9 returns HTML with unsigned & signed APKs
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    <ul>
+                      <li><a href="/kiuen123/MyMangaDexReader/releases/download/v0.0.9/app-release-unsigned.apk">app-release-unsigned.apk</a><span>20.0 MB</span></li>
+                      <li><a href="/kiuen123/MyMangaDexReader/releases/download/v0.0.9/MyMangaDexReader-v0.0.9.apk">MyMangaDexReader-v0.0.9.apk</a><span>23.6 MB</span></li>
+                    </ul>
+                    """.trimIndent()
+                )
+        )
+        // 4. Fallback /releases.atom provides release title and changelog
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    <feed>
+                      <entry>
+                        <id>tag:github.com,2008:Repository/1/v0.0.9</id>
+                        <link rel="alternate" href="https://github.com/kiuen123/MyMangaDexReader/releases/tag/v0.0.9"/>
+                        <title>MyMangaDexReader v0.0.9</title>
+                        <content type="html">&lt;ul&gt;&lt;li&gt;Fix 403 update check&lt;/li&gt;&lt;/ul&gt;</content>
+                      </entry>
+                    </feed>
+                    """.trimIndent()
+                )
+        )
+        server.start()
+        try {
+            val apiUrl = server.url("/repos/kiuen123/MyMangaDexReader/releases/latest").toString()
+            val webBaseUrl = server.url("/kiuen123/MyMangaDexReader").toString()
+            val result = com.example.mymangadexreader.data.AppUpdateManager.checkForUpdate(
+                forceManual = true,
+                releaseUrl = apiUrl,
+                currentVersion = "0.0.8",
+                webFallbackBaseUrl = webBaseUrl
+            )
+            assertTrue(result is com.example.mymangadexreader.data.AppUpdateCheckResult.UpdateAvailable)
+            val release = (result as com.example.mymangadexreader.data.AppUpdateCheckResult.UpdateAvailable).release
+            assertEquals("v0.0.9", release.tagName)
+            assertEquals("0.0.9", release.versionName)
+            assertEquals("MyMangaDexReader-v0.0.9.apk", release.apkFileName)
+            assertTrue(release.apkDownloadUrl.endsWith("/kiuen123/MyMangaDexReader/releases/download/v0.0.9/MyMangaDexReader-v0.0.9.apk"))
+            assertTrue(release.apkSizeBytes > 23_000_000L)
+            assertEquals("MyMangaDexReader v0.0.9", release.releaseName)
+            assertTrue(release.releaseNotes.contains("Fix 403 update check"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun appUpdateManager_fallsBackToGitHubWebOnHttp403AndDetectsUpToDate() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(403)
+                .addHeader("X-RateLimit-Remaining", "0")
+                .setBody("""{"message":"API rate limit exceeded"}""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", "/kiuen123/MyMangaDexReader/releases/tag/v0.0.8")
+        )
+        server.start()
+        try {
+            val apiUrl = server.url("/repos/kiuen123/MyMangaDexReader/releases/latest").toString()
+            val webBaseUrl = server.url("/kiuen123/MyMangaDexReader").toString()
+            val result = com.example.mymangadexreader.data.AppUpdateManager.checkForUpdate(
+                forceManual = true,
+                releaseUrl = apiUrl,
+                currentVersion = "0.0.8",
+                webFallbackBaseUrl = webBaseUrl
+            )
+            assertTrue(result is com.example.mymangadexreader.data.AppUpdateCheckResult.UpToDate)
+            assertEquals(2, server.requestCount)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun appUpdateManager_returnsRateLimitErrorWhen403AndNoFallback() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(403)
+                .addHeader("X-RateLimit-Remaining", "0")
+                .setBody("""{"message":"API rate limit exceeded"}""")
+        )
+        server.start()
+        try {
+            val apiUrl = server.url("/repos/kiuen123/MyMangaDexReader/releases/latest").toString()
+            val result = com.example.mymangadexreader.data.AppUpdateManager.checkForUpdate(
+                forceManual = true,
+                releaseUrl = apiUrl,
+                currentVersion = "0.0.8",
+                webFallbackBaseUrl = null
+            )
+            assertTrue(result is com.example.mymangadexreader.data.AppUpdateCheckResult.Error)
+            val msg = (result as com.example.mymangadexreader.data.AppUpdateCheckResult.Error).message
+            assertTrue(msg.contains("403"))
+        } finally {
+            server.shutdown()
+        }
+    }
 }
 
 private fun MockWebServer.lastPathOrSkip(): Boolean {

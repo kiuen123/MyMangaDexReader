@@ -13,10 +13,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class AppReleaseInfo(
@@ -55,7 +57,11 @@ object AppUpdateManager {
 
     const val GITHUB_LATEST_RELEASE_URL =
         "https://api.github.com/repos/kiuen123/MyMangaDexReader/releases/latest"
+    const val GITHUB_WEB_BASE_URL =
+        "https://github.com/kiuen123/MyMangaDexReader"
     private const val APK_UPDATES_DIR = "apk_updates"
+
+    private data class ApkCandidate(val name: String, val url: String, val size: Long)
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -63,6 +69,18 @@ object AppUpdateManager {
             .readTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
+    }
+
+    private val noRedirectHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+
+    private fun chooseBestApk(candidates: List<ApkCandidate>): ApkCandidate? {
+        return candidates.firstOrNull { !it.name.endsWith("-unsigned.apk", ignoreCase = true) }
+            ?: candidates.firstOrNull()
     }
 
     fun normalizeVersion(tagOrVersion: String): String {
@@ -109,8 +127,6 @@ object AppUpdateManager {
                 ?: "https://github.com/kiuen123/MyMangaDexReader/releases/tag/$tagName"
 
             val assets = root.getAsJsonArray("assets") ?: return null
-            data class ApkCandidate(val name: String, val url: String, val size: Long)
-
             val apkCandidates = assets.mapNotNull { el ->
                 if (!el.isJsonObject) return@mapNotNull null
                 val obj = el.asJsonObject
@@ -122,9 +138,7 @@ object AppUpdateManager {
                 } else null
             }
 
-            val chosen = apkCandidates.firstOrNull { !it.name.endsWith("-unsigned.apk", ignoreCase = true) }
-                ?: apkCandidates.firstOrNull()
-                ?: return null
+            val chosen = chooseBestApk(apkCandidates) ?: return null
 
             AppReleaseInfo(
                 tagName = tagName,
@@ -139,37 +153,270 @@ object AppUpdateManager {
         }.getOrNull()
     }
 
+    /**
+     * Extracts and decodes the release tag from a GitHub `/releases/latest` redirect URL.
+     */
+    fun parseTagFromRedirectLocation(
+        location: String?,
+        baseUrl: String = GITHUB_WEB_BASE_URL
+    ): String? {
+        val rawLocation = location?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val resolved = baseUrl.toHttpUrlOrNull()?.resolve(rawLocation) ?: rawLocation.toHttpUrlOrNull()
+        if (resolved != null) {
+            val segments = resolved.pathSegments
+            val tagIdx = segments.indexOfLast { it == "tag" }
+            if (tagIdx > 0 && segments[tagIdx - 1] == "releases" && tagIdx + 1 < segments.size) {
+                return segments[tagIdx + 1].trim().takeIf { it.isNotEmpty() }
+            }
+            return null
+        }
+        if (!rawLocation.contains("/releases/tag/")) return null
+        return rawLocation.substringAfter("/releases/tag/")
+            .substringBefore('?')
+            .substringBefore('#')
+            .trimEnd('/')
+            .trim()
+            .takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Parses APK download links and approximate file sizes from GitHub's `expanded_assets` HTML fragment.
+     */
+    fun parseExpandedAssetsHtml(
+        html: String,
+        baseUrl: String = GITHUB_WEB_BASE_URL
+    ): Triple<String, String, Long>? {
+        val baseHttpUrl = baseUrl.toHttpUrlOrNull()
+        val listItems = Regex("""<li\b[\s\S]*?</li>""", RegexOption.IGNORE_CASE)
+            .findAll(html)
+            .map { it.value }
+            .toList()
+        val blocks = if (listItems.isNotEmpty()) listItems else listOf(html)
+        val hrefRegex = Regex("""href\s*=\s*"([^"]+?\.apk(?:\?[^"]*)?)"""", RegexOption.IGNORE_CASE)
+        val sizeRegex = Regex(""">(\d+(?:\.\d+)?)\s*(B|KB|KiB|MB|MiB|GB|GiB)<""", RegexOption.IGNORE_CASE)
+
+        val candidates = blocks.mapNotNull { block ->
+            val href = hrefRegex.find(block)?.groupValues?.get(1) ?: return@mapNotNull null
+            val resolvedUrl = baseHttpUrl?.resolve(href) ?: href.toHttpUrlOrNull() ?: return@mapNotNull null
+            val fileName = resolvedUrl.pathSegments.lastOrNull()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val sizeBytes = sizeRegex.find(block)?.let { match ->
+                parseHumanSizeToBytes(match.groupValues[1], match.groupValues[2])
+            } ?: 0L
+            ApkCandidate(fileName, resolvedUrl.toString(), sizeBytes)
+        }
+
+        val chosen = chooseBestApk(candidates) ?: return null
+        return Triple(chosen.name, chosen.url, chosen.size)
+    }
+
+    private fun parseHumanSizeToBytes(valueStr: String, unitStr: String): Long {
+        val value = valueStr.toDoubleOrNull() ?: return 0L
+        val multiplier = when (unitStr.uppercase(Locale.US)) {
+            "B" -> 1.0
+            "KB", "KIB" -> 1024.0
+            "MB", "MIB" -> 1024.0 * 1024.0
+            "GB", "GIB" -> 1024.0 * 1024.0 * 1024.0
+            else -> return 0L
+        }
+        return (value * multiplier).toLong()
+    }
+
+    /**
+     * Extracts release title and plain-text notes for [tagName] from GitHub's `releases.atom` feed.
+     */
+    fun parseReleaseAtomMetadata(atomXml: String, tagName: String): Pair<String, String>? {
+        val entryRegex = Regex("""<entry\b[\s\S]*?</entry>""", RegexOption.IGNORE_CASE)
+        val escapedTag = Regex.escape(tagName)
+        val tagMatcher = Regex("""(/releases/tag/|/)$escapedTag(["'<\s?#])""")
+        val matchingEntry = entryRegex.findAll(atomXml)
+            .map { it.value }
+            .firstOrNull { entry -> tagMatcher.containsMatchIn(entry) }
+            ?: return null
+
+        val rawTitle = Regex("""<title[^>]*>([\s\S]*?)</title>""", RegexOption.IGNORE_CASE)
+            .find(matchingEntry)?.groupValues?.get(1)?.let(::unescapeXml)?.trim().orEmpty()
+        val rawContent = Regex("""<content[^>]*>([\s\S]*?)</content>""", RegexOption.IGNORE_CASE)
+            .find(matchingEntry)?.groupValues?.get(1)?.let(::unescapeXml).orEmpty()
+
+        val plainNotes = htmlToPlainText(rawContent)
+        val title = rawTitle.ifEmpty { "MyMangaDexReader $tagName" }
+        return title to plainNotes
+    }
+
+    private fun unescapeXml(text: String): String {
+        return text
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&")
+    }
+
+    private fun htmlToPlainText(html: String): String {
+        if (html.isBlank()) return ""
+        return html
+            .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("""</(p|div|h[1-6]|li)>""", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("""<li\b[^>]*>""", RegexOption.IGNORE_CASE), "• ")
+            .replace(Regex("""<[^>]+>"""), "")
+            .replace(Regex("""[ \t]+\n"""), "\n")
+            .replace(Regex("""\n{3,}"""), "\n\n")
+            .trim()
+    }
+
+    private fun evaluateRelease(
+        release: AppReleaseInfo?,
+        currentVersion: String,
+        forceManual: Boolean
+    ): AppUpdateCheckResult {
+        if (release == null || !isNewerVersion(release.versionName, currentVersion)) {
+            return AppUpdateCheckResult.UpToDate
+        }
+        if (!forceManual && AppPreferences.skippedUpdateVersion == release.versionName) {
+            return AppUpdateCheckResult.UpToDate
+        }
+        return AppUpdateCheckResult.UpdateAvailable(release)
+    }
+
+    private fun checkForUpdateViaWeb(
+        baseUrl: String,
+        currentVersion: String,
+        forceManual: Boolean
+    ): AppUpdateCheckResult {
+        val baseHttpUrl = baseUrl.toHttpUrlOrNull()
+            ?: return AppUpdateCheckResult.Error("URL cập nhật không hợp lệ")
+        val latestUrl = baseHttpUrl.newBuilder()
+            .addPathSegments("releases/latest")
+            .build()
+
+        val latestReq = Request.Builder()
+            .url(latestUrl)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("User-Agent", "MyMangaDexReader/${BuildConfig.VERSION_NAME}")
+            .build()
+
+        val tagName = noRedirectHttpClient.newCall(latestReq).execute().use { response ->
+            when {
+                response.code in 300..399 -> {
+                    parseTagFromRedirectLocation(response.header("Location"), baseUrl)
+                }
+                response.isSuccessful -> {
+                    parseTagFromRedirectLocation(response.request.url.toString(), baseUrl)
+                        ?: Regex("""/releases/tag/([^"'?#<\s]+)""")
+                            .find(response.body?.string().orEmpty())
+                            ?.groupValues?.get(1)
+                }
+                else -> {
+                    return AppUpdateCheckResult.Error("Không thể kiểm tra cập nhật (HTTP ${response.code})")
+                }
+            }
+        } ?: return AppUpdateCheckResult.UpToDate
+
+        val versionName = normalizeVersion(tagName)
+        if (!isNewerVersion(versionName, currentVersion)) {
+            return AppUpdateCheckResult.UpToDate
+        }
+        if (!forceManual && AppPreferences.skippedUpdateVersion == versionName) {
+            return AppUpdateCheckResult.UpToDate
+        }
+
+        val assetsUrl = baseHttpUrl.newBuilder()
+            .addPathSegments("releases/expanded_assets")
+            .addPathSegment(tagName)
+            .build()
+        val assetsReq = Request.Builder()
+            .url(assetsUrl)
+            .header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+            .header("User-Agent", "MyMangaDexReader/${BuildConfig.VERSION_NAME}")
+            .build()
+
+        val apkAsset = httpClient.newCall(assetsReq).execute().use { response ->
+            if (!response.isSuccessful) {
+                return AppUpdateCheckResult.Error("Không thể tải thông tin bản cập nhật (HTTP ${response.code})")
+            }
+            parseExpandedAssetsHtml(response.body?.string().orEmpty(), baseUrl)
+        } ?: return AppUpdateCheckResult.UpToDate
+
+        val metadata = runCatching {
+            val atomUrl = baseHttpUrl.newBuilder()
+                .addPathSegments("releases.atom")
+                .build()
+            val atomReq = Request.Builder()
+                .url(atomUrl)
+                .header("Accept", "application/atom+xml,application/xml,text/xml,*/*;q=0.8")
+                .header("User-Agent", "MyMangaDexReader/${BuildConfig.VERSION_NAME}")
+                .build()
+            httpClient.newCall(atomReq).execute().use { atomResp ->
+                if (atomResp.isSuccessful) {
+                    parseReleaseAtomMetadata(atomResp.body?.string().orEmpty(), tagName)
+                } else null
+            }
+        }.getOrNull()
+
+        val htmlUrl = baseHttpUrl.newBuilder()
+            .addPathSegments("releases/tag")
+            .addPathSegment(tagName)
+            .build()
+            .toString()
+
+        val release = AppReleaseInfo(
+            tagName = tagName,
+            versionName = versionName,
+            releaseName = metadata?.first ?: "MyMangaDexReader $tagName",
+            releaseNotes = metadata?.second.orEmpty(),
+            apkDownloadUrl = apkAsset.second,
+            apkFileName = apkAsset.first,
+            apkSizeBytes = apkAsset.third,
+            htmlUrl = htmlUrl
+        )
+        return AppUpdateCheckResult.UpdateAvailable(release)
+    }
+
     suspend fun checkForUpdate(
         forceManual: Boolean = false,
         releaseUrl: String = GITHUB_LATEST_RELEASE_URL,
-        currentVersion: String = BuildConfig.VERSION_NAME
+        currentVersion: String = BuildConfig.VERSION_NAME,
+        webFallbackBaseUrl: String? = if (releaseUrl == GITHUB_LATEST_RELEASE_URL) GITHUB_WEB_BASE_URL else null
     ): AppUpdateCheckResult = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder()
                 .url(releaseUrl)
                 .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28")
                 .header("User-Agent", "MyMangaDexReader/${BuildConfig.VERSION_NAME}")
                 .build()
 
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext AppUpdateCheckResult.Error(
-                        "Không thể kiểm tra cập nhật (HTTP ${response.code})"
-                    )
+                    val code = response.code
+                    val rateLimited = response.header("X-RateLimit-Remaining") == "0" ||
+                        response.body?.string().orEmpty().contains("rate limit", ignoreCase = true)
+
+                    if ((code == 403 || code == 429) && !webFallbackBaseUrl.isNullOrBlank()) {
+                        val fallbackResult = try {
+                            checkForUpdateViaWeb(webFallbackBaseUrl, currentVersion, forceManual)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (fallbackResult != null && fallbackResult !is AppUpdateCheckResult.Error) {
+                            return@withContext fallbackResult
+                        }
+                    }
+
+                    val message = if ((code == 403 || code == 429) && rateLimited) {
+                        "GitHub API đang giới hạn lượt truy cập (HTTP $code), vui lòng thử lại sau"
+                    } else {
+                        "Không thể kiểm tra cập nhật (HTTP $code)"
+                    }
+                    return@withContext AppUpdateCheckResult.Error(message)
                 }
+
                 val body = response.body?.string().orEmpty()
                 val release = parseReleaseJson(body)
-                    ?: return@withContext AppUpdateCheckResult.UpToDate
-
-                if (!isNewerVersion(release.versionName, currentVersion)) {
-                    return@withContext AppUpdateCheckResult.UpToDate
-                }
-
-                if (!forceManual && AppPreferences.skippedUpdateVersion == release.versionName) {
-                    return@withContext AppUpdateCheckResult.UpToDate
-                }
-
-                AppUpdateCheckResult.UpdateAvailable(release)
+                evaluateRelease(release, currentVersion, forceManual)
             }
         } catch (e: CancellationException) {
             throw e
