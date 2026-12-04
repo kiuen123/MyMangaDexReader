@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mymangadexreader.data.secret.NhentaiLanguageFilter
+import com.example.mymangadexreader.data.secret.NhentaiRepository
 import com.example.mymangadexreader.data.secret.NhentaiSortOption
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
 import com.example.mymangadexreader.data.secret.SecretTagCatalogManager
@@ -287,7 +288,8 @@ fun SecretHomeTab(
                             items(uiState.galleries, key = { it.id }) { gallery ->
                                 SecretGalleryCard(
                                     item = gallery.toSummary(),
-                                    onClick = { onGalleryClick(gallery.id) }
+                                    onClick = { onGalleryClick(gallery.id) },
+                                    isBlacklisted = NhentaiRepository.isGalleryBlacklisted(gallery)
                                 )
                             }
                             if (uiState.isLoadingMore) {

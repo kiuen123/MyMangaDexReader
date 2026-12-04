@@ -1,5 +1,10 @@
 package com.example.mymangadexreader.ui.screens.secret
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -12,12 +17,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,10 +47,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.secret.NhentaiCommentDto
 import com.example.mymangadexreader.data.secret.NhentaiImageLoader
+import com.example.mymangadexreader.data.secret.NhentaiPublicUserProfileDto
+import com.example.mymangadexreader.data.secret.NhentaiSuggestionDto
 import com.example.mymangadexreader.data.secret.NhentaiTagDto
 import com.example.mymangadexreader.data.secret.SecretCollection
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
 import com.example.mymangadexreader.data.secret.SecretModeManager
+import com.example.mymangadexreader.data.secret.SecretOfflineManager
 import com.example.mymangadexreader.data.secret.SecretReadingStatus
 import com.example.mymangadexreader.ui.screens.formatRelativeTime
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretDetailViewModel
@@ -60,14 +77,22 @@ fun SecretDetailScreen(
     val imageLoader = remember(context) { NhentaiImageLoader.get(context) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val favoriteArtists by SecretFavoritesManager.favoriteArtistsFlow.collectAsStateWithLifecycle()
+    val offlineGalleries by SecretOfflineManager.offlineGalleriesFlow.collectAsStateWithLifecycle()
+    val offlineProgressMap by SecretOfflineManager.progressFlow.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     var showCommentsSheet by remember { mutableStateOf(false) }
     var showCollectionDialog by remember { mutableStateOf(false) }
     var showCloudflareDialog by remember { mutableStateOf(false) }
+    var showSuggestionsDialog by remember { mutableStateOf(false) }
+    var showShareMenu by remember { mutableStateOf(false) }
     var tagToBlacklist by remember { mutableStateOf<NhentaiTagDto?>(null) }
     var showAllPreviews by remember { mutableStateOf(false) }
+    val isOfflineDownloaded = remember(offlineGalleries, galleryId) {
+        offlineGalleries.any { it.id == galleryId }
+    }
+    val offlineProgress = offlineProgressMap[galleryId]
 
     LaunchedEffect(galleryId) {
         viewModel.loadGallery(galleryId)
@@ -145,12 +170,38 @@ fun SecretDetailScreen(
         CommentsBottomSheet(
             comments = uiState.comments,
             isLoggedIn = uiState.isLoggedIn,
+            currentUsername = uiState.currentUsername,
             isPosting = uiState.isPostingComment,
+            isLoadingMore = uiState.isLoadingComments,
+            hasMore = uiState.hasMoreComments,
+            onLoadMore = viewModel::loadMoreComments,
             onPostComment = viewModel::postComment,
+            onDeleteComment = viewModel::deleteComment,
+            onFlagComment = viewModel::flagComment,
+            onUserClick = { userId, slug -> viewModel.loadPublicUserProfile(userId, slug) },
             onDismiss = { showCommentsSheet = false }
         )
     }
 
+    if (uiState.isLoadingPublicProfile || uiState.publicProfile != null) {
+        PublicUserProfileDialog(
+            profile = uiState.publicProfile,
+            isLoading = uiState.isLoadingPublicProfile,
+            onDismiss = viewModel::clearPublicProfile
+        )
+    }
+
+    if (showSuggestionsDialog) {
+        SuggestionsDialog(
+            suggestions = uiState.suggestions,
+            isLoading = uiState.isLoadingSuggestions,
+            isLoggedIn = uiState.isLoggedIn,
+            onVote = viewModel::voteSuggestion,
+            onDismiss = { showSuggestionsDialog = false }
+        )
+    }
+
+    SecretAmoledTheme {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -169,6 +220,50 @@ fun SecretDetailScreen(
                     }
                 },
                 actions = {
+                    Box {
+                        IconButton(onClick = { showShareMenu = true }) {
+                            Icon(Icons.Default.Share, contentDescription = "Chia sẻ / Sao chép")
+                        }
+                        DropdownMenu(
+                            expanded = showShareMenu,
+                            onDismissRequest = { showShareMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Sao chép mã #$galleryId") },
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                onClick = {
+                                    showShareMenu = false
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("id", "#$galleryId"))
+                                    scope.launch { snackbarHostState.showSnackbar("Đã sao chép #$galleryId") }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Sao chép link") },
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                onClick = {
+                                    showShareMenu = false
+                                    val url = "https://nhentai.net/g/$galleryId/"
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("url", url))
+                                    scope.launch { snackbarHostState.showSnackbar("Đã sao chép link") }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Mở trên trình duyệt") },
+                                leadingIcon = { Icon(Icons.Default.OpenInBrowser, contentDescription = null) },
+                                onClick = {
+                                    showShareMenu = false
+                                    SecretModeManager.suppressNextAutoLock()
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://nhentai.net/g/$galleryId/"))
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    }
                     IconButton(onClick = { viewModel.loadGallery(galleryId, forceRefresh = true) }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Làm mới")
                     }
@@ -291,6 +386,55 @@ fun SecretDetailScreen(
                                         if (uiState.savedPage > 0) "Đọc tiếp (Trang ${uiState.savedPage + 1})"
                                         else "Đọc ngay (${gallery.effectiveNumPages()} trang)"
                                     )
+                                }
+
+                                // Offline download & GTS suggestions row
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            when {
+                                                offlineProgress != null && offlineProgress.error == null -> {
+                                                    SecretOfflineManager.cancelDownload(gallery.id)
+                                                }
+                                                isOfflineDownloaded -> {
+                                                    SecretOfflineManager.deleteOfflineGallery(gallery.id)
+                                                    scope.launch { snackbarHostState.showSnackbar("Đã xóa bản tải offline") }
+                                                }
+                                                else -> {
+                                                    SecretOfflineManager.downloadGallery(context, gallery)
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isOfflineDownloaded) Icons.Default.DownloadDone else Icons.Default.Download,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            when {
+                                                offlineProgress != null && offlineProgress.error == null ->
+                                                    "Đang tải ${offlineProgress.downloadedPages}/${offlineProgress.totalPages}"
+                                                isOfflineDownloaded -> "Đã tải (Xóa)"
+                                                else -> "Tải offline"
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            viewModel.loadSuggestions()
+                                            showSuggestionsDialog = true
+                                        }
+                                    ) {
+                                        Text("Đề xuất Tag")
+                                    }
                                 }
 
                                 Row(
@@ -462,6 +606,7 @@ fun SecretDetailScreen(
             }
         }
     }
+    }
 }
 
 private fun tagGroupLabel(typeKey: String): String = when (typeKey.lowercase()) {
@@ -536,16 +681,63 @@ private fun AddToCollectionDialog(
 private fun CommentsBottomSheet(
     comments: List<NhentaiCommentDto>,
     isLoggedIn: Boolean,
+    currentUsername: String?,
     isPosting: Boolean,
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    onLoadMore: () -> Unit,
     onPostComment: (String) -> Unit,
+    onDeleteComment: (Long) -> Unit,
+    onFlagComment: (commentId: Long, category: String, reason: String) -> Unit,
+    onUserClick: (userId: Long, slug: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var draft by remember { mutableStateOf("") }
+    var flaggingCommentId by remember { mutableStateOf<Long?>(null) }
+
+    flaggingCommentId?.let { targetId ->
+        var selectedCategory by remember { mutableStateOf("spam") }
+        var reason by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { flaggingCommentId = null },
+            title = { Text("Báo cáo bình luận", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("spam" to "Spam", "threats" to "Đe dọa", "doxxing" to "Lộ thông tin", "other" to "Khác").forEach { (key, label) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable { selectedCategory = key }
+                        ) {
+                            RadioButton(selected = selectedCategory == key, onClick = { selectedCategory = key })
+                            Text(label)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it },
+                        label = { Text("Lý do chi tiết (tùy chọn)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onFlagComment(targetId, selectedCategory, reason.ifBlank { selectedCategory })
+                    flaggingCommentId = null
+                }) { Text("Gửi báo cáo") }
+            },
+            dismissButton = {
+                TextButton(onClick = { flaggingCommentId = null }) { Text("Hủy") }
+            }
+        )
+    }
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 520.dp)
+                .heightIn(max = 540.dp)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -599,6 +791,9 @@ private fun CommentsBottomSheet(
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(comments, key = { it.id }) { comment ->
+                        val poster = comment.poster
+                        val isMine = isLoggedIn && !currentUsername.isNullOrBlank() &&
+                            poster?.username.equals(currentUsername, ignoreCase = true)
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp)
@@ -606,23 +801,71 @@ private fun CommentsBottomSheet(
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = comment.poster?.username ?: "Ẩn danh",
+                                        text = poster?.username ?: "Ẩn danh",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.clickable(enabled = poster?.id != null) {
+                                            val uid = poster?.id ?: return@clickable
+                                            onUserClick(uid, poster.slug ?: poster.username ?: "user")
+                                        }
                                     )
-                                    comment.postDate?.let { ts ->
-                                        Text(
-                                            text = formatRelativeTime(ts * 1000L),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        comment.postDate?.let { ts ->
+                                            Text(
+                                                text = formatRelativeTime(ts * 1000L),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (isMine) {
+                                            IconButton(
+                                                onClick = { onDeleteComment(comment.id) },
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Delete,
+                                                    contentDescription = "Xóa bình luận",
+                                                    modifier = Modifier.size(16.dp),
+                                                    tint = MaterialTheme.colorScheme.error
+                                                )
+                                            }
+                                        } else if (isLoggedIn) {
+                                            IconButton(
+                                                onClick = { flaggingCommentId = comment.id },
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Flag,
+                                                    contentDescription = "Báo cáo",
+                                                    modifier = Modifier.size(16.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 Text(comment.body, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    if (hasMore) {
+                        item {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isLoadingMore) {
+                                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                                } else {
+                                    TextButton(onClick = onLoadMore) {
+                                        Text("Tải thêm bình luận")
+                                    }
+                                }
                             }
                         }
                     }
@@ -630,4 +873,111 @@ private fun CommentsBottomSheet(
             }
         }
     }
+}
+
+@Composable
+private fun PublicUserProfileDialog(
+    profile: NhentaiPublicUserProfileDto?,
+    isLoading: Boolean,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = profile?.username ?: "Hồ sơ người dùng",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            if (isLoading) {
+                Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else if (profile != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("User ID: #${profile.id}", style = MaterialTheme.typography.bodySmall)
+                    profile.dateJoined?.let { ts ->
+                        val joined = remember(ts) {
+                            SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(ts * 1000L))
+                        }
+                        Text("Tham gia: $joined", style = MaterialTheme.typography.bodySmall)
+                    }
+                    profile.about?.takeIf { it.isNotBlank() }?.let { about ->
+                        Text("Giới thiệu: $about", style = MaterialTheme.typography.bodySmall)
+                    }
+                    profile.favoriteTags?.takeIf { it.isNotBlank() }?.let { fav ->
+                        Text("Tag yêu thích: $fav", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Đóng") }
+        }
+    )
+}
+
+@Composable
+private fun SuggestionsDialog(
+    suggestions: List<NhentaiSuggestionDto>,
+    isLoading: Boolean,
+    isLoggedIn: Boolean,
+    onVote: (suggestionId: String, vote: Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Đề xuất sửa Tag (GTS)", fontWeight = FontWeight.Bold) },
+        text = {
+            if (isLoading) {
+                Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else if (suggestions.isEmpty()) {
+                Text("Chưa có đề xuất sửa tag nào cho truyện này.")
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(suggestions, key = { it.id }) { s ->
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${if (s.action == "remove") "− Bỏ" else "+ Thêm"}: ${s.tag?.name ?: "?"}",
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        text = "Trạng thái: ${s.status} • Điểm: ${s.score}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (isLoggedIn) {
+                                    Row {
+                                        IconButton(onClick = { onVote(s.id, 1) }, modifier = Modifier.size(32.dp)) {
+                                            Icon(Icons.Default.ThumbUp, contentDescription = "Ủng hộ", modifier = Modifier.size(16.dp))
+                                        }
+                                        IconButton(onClick = { onVote(s.id, -1) }, modifier = Modifier.size(32.dp)) {
+                                            Icon(Icons.Default.ThumbDown, contentDescription = "Phản đối", modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Đóng") }
+        }
+    )
 }

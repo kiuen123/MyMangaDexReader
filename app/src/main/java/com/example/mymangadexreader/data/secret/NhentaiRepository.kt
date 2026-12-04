@@ -58,11 +58,24 @@ object NhentaiRepository {
         }
     }
 
+    @Volatile
+    private var cdnSyncedThisSession = false
+
     fun clearSessionCaches() {
         synchronized(galleryDetailCache) { galleryDetailCache.clear() }
         _blacklistedTagIdsFlow.value = emptySet()
         _remoteFavoriteIdsFlow.value = emptySet()
+        cdnSyncedThisSession = false
         NhentaiNetworkClient.clearSessionCookies()
+    }
+
+    suspend fun syncCdnConfig(force: Boolean = false) {
+        if (cdnSyncedThisSession && !force) return
+        val res = safeCall { api.getCdnConfig() }
+        if (res is NhentaiResult.Success) {
+            NhentaiImageUrlResolver.updateCdnServers(res.data.imageServers, res.data.thumbServers)
+            cdnSyncedThisSession = true
+        }
     }
 
     private suspend fun refreshAccessTokenLocked(failedToken: String): String? = refreshMutex.withLock {
@@ -222,11 +235,27 @@ object NhentaiRepository {
         sort: NhentaiSortOption = NhentaiSortOption.NEWEST
     ): NhentaiResult<NhentaiGalleryListResponse> {
         val langToken = languageFilter.queryToken
-        return if (langToken == null && sort == NhentaiSortOption.NEWEST) {
-            safeCall { api.getGalleries(page = page) }.filterBlacklisted()
-        } else {
-            val query = langToken ?: "*"
-            searchGalleries(query = query, sort = sort, page = page, languageFilter = NhentaiLanguageFilter.ALL)
+        return when {
+            langToken == null && sort == NhentaiSortOption.NEWEST -> {
+                safeCall { api.getGalleries(page = page) }.filterBlacklisted()
+            }
+            langToken == null && sort == NhentaiSortOption.POPULAR_TODAY && page == 1 -> {
+                when (val pop = safeCall { api.getPopularGalleries() }) {
+                    is NhentaiResult.Success -> NhentaiResult.Success(
+                        NhentaiGalleryListResponse(
+                            result = applyBlacklist(pop.data),
+                            numPages = 1,
+                            perPage = pop.data.size.coerceAtLeast(25),
+                            total = pop.data.size
+                        )
+                    )
+                    is NhentaiResult.Error -> searchGalleries(query = "*", sort = sort, page = page, languageFilter = NhentaiLanguageFilter.ALL)
+                }
+            }
+            else -> {
+                val query = langToken ?: "*"
+                searchGalleries(query = query, sort = sort, page = page, languageFilter = NhentaiLanguageFilter.ALL)
+            }
         }
     }
 
@@ -436,16 +465,203 @@ object NhentaiRepository {
         }
     }
 
-    private fun applyBlacklist(list: List<NhentaiGalleryDto>): List<NhentaiGalleryDto> {
+    fun isGalleryBlacklisted(gallery: NhentaiGalleryDto): Boolean {
+        if (gallery.blacklisted == true) return true
         val blocked = _blacklistedTagIdsFlow.value
-        return list.filter { gallery ->
-            if (gallery.blacklisted == true) return@filter false
-            if (blocked.isEmpty()) return@filter true
-            @Suppress("USELESS_ELVIS")
-            val tags = gallery.tags ?: emptyList()
-            @Suppress("USELESS_ELVIS")
-            val tagIds = gallery.tagIds ?: emptyList()
-            tags.none { it.id in blocked } && tagIds.none { it in blocked }
+        if (blocked.isEmpty()) return false
+        @Suppress("USELESS_ELVIS")
+        val tags = gallery.tags ?: emptyList()
+        @Suppress("USELESS_ELVIS")
+        val tagIds = gallery.tagIds ?: emptyList()
+        return tags.any { it.id in blocked } || tagIds.any { it in blocked }
+    }
+
+    private fun applyBlacklist(list: List<NhentaiGalleryDto>): List<NhentaiGalleryDto> {
+        if (SecretAuthManager.blurBlacklistedInsteadOfHide) return list
+        return list.filterNot { isGalleryBlacklisted(it) }
+    }
+
+    suspend fun getRandomFavoriteId(): NhentaiResult<Long> {
+        return when (val res = safeCall { api.getRandomFavorite() }) {
+            is NhentaiResult.Success -> {
+                val elem = res.data
+                val id = when {
+                    elem.isJsonPrimitive && elem.asJsonPrimitive.isNumber -> elem.asLong
+                    elem.isJsonObject -> {
+                        val obj = elem.asJsonObject
+                        obj.get("id")?.takeIf { it.isJsonPrimitive }?.asLong
+                            ?: obj.get("gallery_id")?.takeIf { it.isJsonPrimitive }?.asLong
+                    }
+                    else -> null
+                }
+                if (id != null && id > 0L) NhentaiResult.Success(id)
+                else NhentaiResult.Error("Danh sách yêu thích trên tài khoản đang trống")
+            }
+            is NhentaiResult.Error -> res
+        }
+    }
+
+    suspend fun getGalleryDownloadUrl(galleryId: Long): NhentaiResult<NhentaiDownloadResponse> =
+        safeCall { api.getGalleryDownloadUrl(galleryId) }
+
+    suspend fun searchTagsServer(type: String?, query: String, limit: Int = 30): NhentaiResult<List<NhentaiTagDto>> {
+        val res = safeCall { api.searchTags(NhentaiTagSearchRequest(type = type, query = query, limit = limit)) }
+        return when (res) {
+            is NhentaiResult.Success -> NhentaiResult.Success(parseTagListElement(res.data))
+            is NhentaiResult.Error -> res
+        }
+    }
+
+    suspend fun getTagsByIds(ids: List<Long>): NhentaiResult<List<NhentaiTagDto>> {
+        val distinct = ids.filter { it > 0L }.distinct().take(100)
+        if (distinct.isEmpty()) return NhentaiResult.Success(emptyList())
+        val res = safeCall { api.getTagsByIds(distinct.joinToString(",")) }
+        return when (res) {
+            is NhentaiResult.Success -> NhentaiResult.Success(parseTagListElement(res.data))
+            is NhentaiResult.Error -> res
+        }
+    }
+
+    suspend fun getGalleryComments(galleryId: Long, page: Int = 1): NhentaiResult<List<NhentaiCommentDto>> {
+        val res = safeCall { api.getGalleryComments(galleryId = galleryId, page = page, perPage = 25) }
+        return when (res) {
+            is NhentaiResult.Success -> {
+                val elem = res.data
+                val arr = when {
+                    elem.isJsonArray -> elem.asJsonArray
+                    elem.isJsonObject -> elem.asJsonObject.safeJsonArray("result")
+                        ?: elem.asJsonObject.safeJsonArray("comments")
+                    else -> null
+                }
+                val parsed = arr?.mapNotNull {
+                    runCatching { gson.fromJson(it, NhentaiCommentDto::class.java) }.getOrNull()
+                } ?: emptyList()
+                NhentaiResult.Success(parsed)
+            }
+            is NhentaiResult.Error -> res
+        }
+    }
+
+    suspend fun deleteComment(commentId: Long, galleryId: Long? = null): NhentaiResult<Unit> {
+        val res = safeCall { api.deleteComment(commentId) }
+        return when (res) {
+            is NhentaiResult.Success -> {
+                if (galleryId != null) synchronized(galleryDetailCache) { galleryDetailCache.remove(galleryId) }
+                NhentaiResult.Success(Unit)
+            }
+            is NhentaiResult.Error -> res
+        }
+    }
+
+    suspend fun flagComment(commentId: Long, category: String, reason: String): NhentaiResult<Unit> {
+        val res = safeCall { api.flagComment(commentId, NhentaiFlagCommentRequest(category, reason)) }
+        return when (res) {
+            is NhentaiResult.Success -> NhentaiResult.Success(Unit)
+            is NhentaiResult.Error -> res
+        }
+    }
+
+    suspend fun getPublicUserProfile(userId: Long, slug: String): NhentaiResult<NhentaiPublicUserProfileDto> =
+        safeCall { api.getPublicUserProfile(userId, slug.ifBlank { "user" }) }
+
+    suspend fun getGallerySuggestions(galleryId: Long): NhentaiResult<List<NhentaiSuggestionDto>> {
+        val res = safeCall { api.getGallerySuggestions(galleryId) }
+        return when (res) {
+            is NhentaiResult.Success -> {
+                val elem = res.data
+                val arr = when {
+                    elem.isJsonArray -> elem.asJsonArray
+                    elem.isJsonObject -> elem.asJsonObject.safeJsonArray("result")
+                        ?: elem.asJsonObject.safeJsonArray("suggestions")
+                    else -> null
+                }
+                val list = arr?.mapNotNull {
+                    runCatching { gson.fromJson(it, NhentaiSuggestionDto::class.java) }.getOrNull()
+                } ?: emptyList()
+                NhentaiResult.Success(list)
+            }
+            is NhentaiResult.Error -> res
+        }
+    }
+
+    suspend fun voteSuggestion(galleryId: Long, suggestionId: String, vote: Int): NhentaiResult<NhentaiSuggestionDto> =
+        safeCall { api.voteSuggestion(galleryId, suggestionId, NhentaiSuggestionVoteRequest(vote)) }
+
+    suspend fun getApiKeys(): NhentaiResult<List<NhentaiApiKeyDto>> {
+        val res = safeCall { api.getApiKeys() }
+        return when (res) {
+            is NhentaiResult.Success -> {
+                val elem = res.data
+                val arr = when {
+                    elem.isJsonArray -> elem.asJsonArray
+                    elem.isJsonObject -> elem.asJsonObject.safeJsonArray("keys")
+                        ?: elem.asJsonObject.safeJsonArray("result")
+                    else -> null
+                }
+                val list = arr?.mapNotNull {
+                    runCatching { gson.fromJson(it, NhentaiApiKeyDto::class.java) }.getOrNull()
+                } ?: emptyList()
+                NhentaiResult.Success(list)
+            }
+            is NhentaiResult.Error -> res
+        }
+    }
+
+    suspend fun createApiKey(name: String, purpose: String = "reader"): NhentaiResult<NhentaiApiKeyDto> =
+        safeCall { api.createApiKey(NhentaiCreateApiKeyRequest(name = name, purpose = purpose)) }
+
+    suspend fun revokeApiKey(keyId: String): NhentaiResult<Unit> =
+        when (val res = safeCall { api.revokeApiKey(keyId) }) {
+            is NhentaiResult.Success -> NhentaiResult.Success(Unit)
+            is NhentaiResult.Error -> res
+        }
+
+    suspend fun getAuthSessions(): NhentaiResult<List<NhentaiSessionDto>> {
+        val res = safeCall { api.getAuthSessions() }
+        return when (res) {
+            is NhentaiResult.Success -> {
+                val elem = res.data
+                val arr = when {
+                    elem.isJsonArray -> elem.asJsonArray
+                    elem.isJsonObject -> elem.asJsonObject.safeJsonArray("sessions")
+                        ?: elem.asJsonObject.safeJsonArray("result")
+                    else -> null
+                }
+                val list = arr?.mapNotNull {
+                    runCatching { gson.fromJson(it, NhentaiSessionDto::class.java) }.getOrNull()
+                } ?: emptyList()
+                NhentaiResult.Success(list)
+            }
+            is NhentaiResult.Error -> res
+        }
+    }
+
+    suspend fun revokeSession(sessionId: String): NhentaiResult<Unit> =
+        when (val res = safeCall { api.revokeSession(sessionId) }) {
+            is NhentaiResult.Success -> NhentaiResult.Success(Unit)
+            is NhentaiResult.Error -> res
+        }
+
+    suspend fun logoutAllSessions(): NhentaiResult<Unit> =
+        when (val res = safeCall { api.logoutAllSessions() }) {
+            is NhentaiResult.Success -> NhentaiResult.Success(Unit)
+            is NhentaiResult.Error -> res
+        }
+
+    private fun parseTagListElement(elem: JsonElement): List<NhentaiTagDto> {
+        val array = when {
+            elem.isJsonArray -> elem.asJsonArray
+            elem.isJsonObject -> {
+                val obj = elem.asJsonObject
+                obj.safeJsonArray("tags")
+                    ?: obj.safeJsonArray("result")
+                    ?: obj.safeJsonArray("data")
+            }
+            else -> null
+        } ?: return emptyList()
+
+        return array.mapNotNull { item ->
+            runCatching { gson.fromJson(item, NhentaiTagDto::class.java) }.getOrNull()
         }
     }
 

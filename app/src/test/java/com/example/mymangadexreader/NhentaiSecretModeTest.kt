@@ -2,6 +2,7 @@ package com.example.mymangadexreader
 
 import com.example.mymangadexreader.data.secret.NhentaiApiService
 import com.example.mymangadexreader.data.secret.NhentaiCommentRequest
+import com.example.mymangadexreader.data.secret.NhentaiFlagCommentRequest
 import com.example.mymangadexreader.data.secret.NhentaiGalleryDto
 import com.example.mymangadexreader.data.secret.NhentaiImageDto
 import com.example.mymangadexreader.data.secret.NhentaiImageUrlResolver
@@ -331,6 +332,74 @@ class NhentaiSecretModeTest {
             assertEquals("alp", body.result[0].name)
             assertEquals("alp", body.result[0].slug)
             assertEquals(420, body.result[0].count)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun nhentaiImageUrlResolver_updatesCdnServersDynamically() {
+        try {
+            NhentaiImageUrlResolver.updateCdnServers(
+                imageServers = listOf("i3.nhentai.net"),
+                thumbServers = listOf("https://t3.nhentai.net/")
+            )
+            assertEquals(
+                "https://i3.nhentai.net/galleries/555/1.png",
+                NhentaiImageUrlResolver.resolvePageUrl(NhentaiImageDto(t = "p"), "555", 1)
+            )
+            assertEquals(
+                "https://t3.nhentai.net/galleries/555/cover.jpg",
+                NhentaiImageUrlResolver.resolveThumbnailUrl(NhentaiImageDto(t = "j"), "555", "cover")
+            )
+        } finally {
+            NhentaiImageUrlResolver.updateCdnServers(
+                imageServers = listOf("https://i.nhentai.net"),
+                thumbServers = listOf("https://t.nhentai.net")
+            )
+        }
+    }
+
+    @Test
+    fun nhentaiApiService_executesExtendedV2Endpoints() = runBlocking {
+        val server = MockWebServer()
+        val api = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(NhentaiApiService::class.java)
+
+        server.enqueue(MockResponse().setCode(200).setBody("""{"image_servers":["i2.nhentai.net"],"thumb_servers":["t2.nhentai.net"]}"""))
+        server.enqueue(MockResponse().setCode(200).setBody("""[{"id":123,"english_title":"Pop"}]"""))
+        server.enqueue(MockResponse().setCode(200).setBody("""{"success":true}"""))
+        server.enqueue(MockResponse().setCode(200).setBody("""{"success":true}"""))
+        server.enqueue(MockResponse().setCode(200).setBody("""[{"id":"k1","name":"reader"}]"""))
+        server.enqueue(MockResponse().setCode(200).setBody("""[{"id":"s1","current":true}]"""))
+
+        try {
+            val cdn = api.getCdnConfig()
+            assertTrue(cdn.isSuccessful)
+            assertEquals("/api/v2/cdn", server.takeRequest().path)
+            assertEquals("i2.nhentai.net", cdn.body()?.imageServers?.firstOrNull())
+
+            val pop = api.getPopularGalleries()
+            assertTrue(pop.isSuccessful)
+            assertEquals("/api/v2/galleries/popular", server.takeRequest().path)
+            assertEquals(123L, pop.body()?.firstOrNull()?.id)
+
+            assertTrue(api.deleteComment(99L).isSuccessful)
+            val delReq = server.takeRequest()
+            assertEquals("DELETE", delReq.method)
+            assertEquals("/api/v2/comments/99", delReq.path)
+
+            assertTrue(api.flagComment(99L, NhentaiFlagCommentRequest("spam", "bot")).isSuccessful)
+            assertEquals("/api/v2/comments/99/flag", server.takeRequest().path)
+
+            assertTrue(api.getApiKeys().isSuccessful)
+            assertEquals("/api/v2/user/keys", server.takeRequest().path)
+
+            assertTrue(api.getAuthSessions().isSuccessful)
+            assertEquals("/api/v2/auth/sessions", server.takeRequest().path)
         } finally {
             server.shutdown()
         }

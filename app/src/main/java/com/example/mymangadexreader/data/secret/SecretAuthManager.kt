@@ -86,6 +86,8 @@ object SecretAuthManager {
     private const val KEY_READER_VOLUME_NAV = "secret_reader_volume_nav"
     private const val KEY_READER_AUTO_SCROLL_SPEED = "secret_reader_auto_scroll_speed"
     private const val KEY_ALLOW_SAVE_TO_GALLERY = "secret_allow_save_to_gallery"
+    private const val KEY_BLUR_BLACKLISTED = "secret_blur_blacklisted"
+    private const val KEY_AMOLED_THEME = "secret_amoled_theme"
 
     private const val MAX_FAILED_ATTEMPTS = 5
     private const val LOCKOUT_DURATION_MS = 30_000L
@@ -103,6 +105,12 @@ object SecretAuthManager {
     private val _defaultLanguageFlow = MutableStateFlow(NhentaiLanguageFilter.ALL)
     val defaultLanguageFlow: StateFlow<NhentaiLanguageFilter> = _defaultLanguageFlow.asStateFlow()
 
+    private val _blurBlacklistedFlow = MutableStateFlow(true)
+    val blurBlacklistedFlow: StateFlow<Boolean> = _blurBlacklistedFlow.asStateFlow()
+
+    private val _secretAmoledThemeFlow = MutableStateFlow(false)
+    val secretAmoledThemeFlow: StateFlow<Boolean> = _secretAmoledThemeFlow.asStateFlow()
+
     @Synchronized
     fun init(context: Context) {
         if (prefs != null) return
@@ -113,6 +121,8 @@ object SecretAuthManager {
         _isNhentaiLoggedInFlow.value = !getNhentaiToken().isNullOrBlank()
         _searchHistoryFlow.value = loadSearchHistory()
         _defaultLanguageFlow.value = defaultLanguage
+        _blurBlacklistedFlow.value = blurBlacklistedInsteadOfHide
+        _secretAmoledThemeFlow.value = secretAmoledTheme
     }
 
     internal fun getSharedPrefs(): SharedPreferences? = prefs
@@ -400,4 +410,18 @@ object SecretAuthManager {
     var allowSaveToGallery: Boolean
         get() = prefs?.getBoolean(KEY_ALLOW_SAVE_TO_GALLERY, false) ?: false
         set(value) { prefs?.edit()?.putBoolean(KEY_ALLOW_SAVE_TO_GALLERY, value)?.apply() }
+
+    var blurBlacklistedInsteadOfHide: Boolean
+        get() = prefs?.getBoolean(KEY_BLUR_BLACKLISTED, true) ?: true
+        set(value) {
+            prefs?.edit()?.putBoolean(KEY_BLUR_BLACKLISTED, value)?.apply()
+            _blurBlacklistedFlow.value = value
+        }
+
+    var secretAmoledTheme: Boolean
+        get() = prefs?.getBoolean(KEY_AMOLED_THEME, false) ?: false
+        set(value) {
+            prefs?.edit()?.putBoolean(KEY_AMOLED_THEME, value)?.apply()
+            _secretAmoledThemeFlow.value = value
+        }
 }

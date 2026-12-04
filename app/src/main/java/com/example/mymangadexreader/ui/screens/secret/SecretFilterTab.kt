@@ -36,10 +36,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.mymangadexreader.data.secret.NhentaiRepository
+import com.example.mymangadexreader.data.secret.NhentaiResult
 import com.example.mymangadexreader.data.secret.SecretCatalogSyncState
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
 import com.example.mymangadexreader.data.secret.SecretTagCatalogManager
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretHomeViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class TriFilterState { NEUTRAL, INCLUDED, EXCLUDED }
@@ -123,10 +126,38 @@ fun SecretFilterTab(
     var filterTab by remember { mutableIntStateOf(0) } // 0 = Đang chọn, 1 = Tag, 2 = Tác giả
     var tagSearchQuery by remember { mutableStateOf("") }
     var artistSearchQuery by remember { mutableStateOf("") }
+    var serverTagMatches by remember { mutableStateOf<List<String>>(emptyList()) }
+    var serverArtistMatches by remember { mutableStateOf<List<String>>(emptyList()) }
     var showSyncDialog by remember { mutableStateOf(false) }
 
-    val allTags = remember(dbTags, uiState.discoveredTags, uiState.includedTags, uiState.excludedTags) {
-        (uiState.includedTags + uiState.excludedTags + uiState.discoveredTags + dbTags + DEFAULT_POPULAR_TAGS)
+    LaunchedEffect(tagSearchQuery) {
+        val q = tagSearchQuery.trim()
+        if (q.length < 2) {
+            serverTagMatches = emptyList()
+            return@LaunchedEffect
+        }
+        delay(350L)
+        val res = NhentaiRepository.searchTagsServer(type = "tag", query = q, limit = 30)
+        if (res is NhentaiResult.Success) {
+            serverTagMatches = res.data.map { it.name.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
+        }
+    }
+
+    LaunchedEffect(artistSearchQuery) {
+        val q = artistSearchQuery.trim()
+        if (q.length < 2) {
+            serverArtistMatches = emptyList()
+            return@LaunchedEffect
+        }
+        delay(350L)
+        val res = NhentaiRepository.searchTagsServer(type = "artist", query = q, limit = 30)
+        if (res is NhentaiResult.Success) {
+            serverArtistMatches = res.data.map { it.name.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
+        }
+    }
+
+    val allTags = remember(dbTags, uiState.discoveredTags, uiState.includedTags, uiState.excludedTags, serverTagMatches) {
+        (uiState.includedTags + uiState.excludedTags + uiState.discoveredTags + serverTagMatches + dbTags + DEFAULT_POPULAR_TAGS)
             .map { it.trim().lowercase() }
             .filter { it.isNotBlank() }
             .distinct()
@@ -138,10 +169,11 @@ fun SecretFilterTab(
         favoriteArtists,
         uiState.discoveredArtists,
         uiState.includedArtists,
-        uiState.excludedArtists
+        uiState.excludedArtists,
+        serverArtistMatches
     ) {
         val favNames = favoriteArtists.map { it.name }
-        (uiState.includedArtists + uiState.excludedArtists + favNames + uiState.discoveredArtists + dbArtists + DEFAULT_POPULAR_ARTISTS)
+        (uiState.includedArtists + uiState.excludedArtists + favNames + uiState.discoveredArtists + serverArtistMatches + dbArtists + DEFAULT_POPULAR_ARTISTS)
             .map { it.trim().lowercase() }
             .filter { it.isNotBlank() }
             .distinct()

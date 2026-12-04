@@ -73,6 +73,9 @@ class SecretHomeViewModel : ViewModel() {
     private var filterRefreshJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            NhentaiRepository.syncCdnConfig()
+        }
         refresh()
 
         SecretAuthManager.defaultLanguageFlow
@@ -84,9 +87,14 @@ class SecretHomeViewModel : ViewModel() {
             }
             .launchIn(viewModelScope)
 
+        SecretAuthManager.blurBlacklistedFlow
+            .drop(1)
+            .onEach { refresh() }
+            .launchIn(viewModelScope)
+
         NhentaiRepository.blacklistedTagIdsFlow
             .onEach { blockedIds ->
-                if (blockedIds.isNotEmpty()) {
+                if (blockedIds.isNotEmpty() && !SecretAuthManager.blurBlacklistedInsteadOfHide) {
                     val filtered = _uiState.value.galleries.filter { g ->
                         @Suppress("USELESS_ELVIS")
                         val tags = g.tags ?: emptyList()
@@ -322,6 +330,37 @@ class SecretHomeViewModel : ViewModel() {
                     totalPages = data.numPages.coerceAtLeast(1),
                     hasMore = page < data.numPages
                 )
+
+                val missingTagIds = safeResult
+                    .filter {
+                        @Suppress("USELESS_ELVIS")
+                        (it.tags ?: emptyList()).isEmpty()
+                    }
+                    .flatMap {
+                        @Suppress("USELESS_ELVIS")
+                        (it.tagIds ?: emptyList())
+                    }
+                    .distinct()
+                    .take(60)
+                if (missingTagIds.isNotEmpty()) {
+                    viewModelScope.launch {
+                        val resolved = NhentaiRepository.getTagsByIds(missingTagIds)
+                        if (resolved is NhentaiResult.Success) {
+                            val rTags = resolved.data
+                                .filter { it.type.equals("tag", ignoreCase = true) && it.name.isNotBlank() }
+                                .map { it.name.lowercase() }
+                            val rArtists = resolved.data
+                                .filter { it.type.equals("artist", ignoreCase = true) && it.name.isNotBlank() }
+                                .map { it.name.lowercase() }
+                            if (rTags.isNotEmpty() || rArtists.isNotEmpty()) {
+                                _uiState.value = _uiState.value.copy(
+                                    discoveredTags = (_uiState.value.discoveredTags + rTags).distinct(),
+                                    discoveredArtists = (_uiState.value.discoveredArtists + rArtists).distinct()
+                                )
+                            }
+                        }
+                    }
+                }
             }
             is NhentaiResult.Error -> {
                 _uiState.value = _uiState.value.copy(

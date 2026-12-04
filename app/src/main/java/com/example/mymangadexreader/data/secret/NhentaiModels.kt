@@ -234,9 +234,96 @@ data class NhentaiAuthResponse(
     val token: String? = null
 )
 
+data class NhentaiCdnConfigResponse(
+    @SerializedName("image_servers") val imageServers: List<String> = emptyList(),
+    @SerializedName("thumb_servers") val thumbServers: List<String> = emptyList()
+)
+
+data class NhentaiDownloadResponse(
+    val url: String? = null,
+    @SerializedName("expires_at") val expiresAt: Long? = null
+)
+
+data class NhentaiTagSearchRequest(
+    val type: String? = null,
+    val query: String,
+    val limit: Int = 25
+)
+
+data class NhentaiFlagCommentRequest(
+    val category: String,
+    val reason: String
+)
+
+data class NhentaiSuccessResponse(
+    val success: Boolean = false,
+    val message: String? = null
+)
+
+data class NhentaiPublicUserProfileDto(
+    val id: Long = 0L,
+    val username: String? = null,
+    val slug: String? = null,
+    @SerializedName("avatar_url") val avatarUrl: String? = null,
+    @SerializedName("date_joined") val dateJoined: Long? = null,
+    val about: String? = null,
+    @SerializedName("favorite_tags") val favoriteTags: String? = null
+)
+
+data class NhentaiSuggestionDto(
+    val id: String = "",
+    @SerializedName("gallery_id") val galleryId: Long = 0L,
+    val tag: NhentaiTagDto? = null,
+    val action: String = "add",
+    val status: String = "pending",
+    val score: Int = 0,
+    @SerializedName("voter_count") val voterCount: Int = 0,
+    @SerializedName("my_vote") val myVote: Int? = null
+)
+
+data class NhentaiSuggestionVoteRequest(
+    val vote: Int
+)
+
+data class NhentaiApiKeyDto(
+    val id: String = "",
+    val name: String = "",
+    val prefix: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("last_used_at") val lastUsedAt: String? = null,
+    val key: String? = null
+)
+
+data class NhentaiCreateApiKeyRequest(
+    val name: String,
+    val purpose: String = "reader"
+)
+
+data class NhentaiSessionDto(
+    val id: String = "",
+    @SerializedName("user_agent") val userAgent: String? = null,
+    @SerializedName("ip_address") val ipAddress: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("last_active_at") val lastActiveAt: String? = null,
+    val current: Boolean = false
+)
+
 object NhentaiImageUrlResolver {
-    private const val IMAGE_CDN = "https://i.nhentai.net"
-    private const val THUMB_CDN = "https://t.nhentai.net"
+    @Volatile
+    private var imageCdnBase: String = "https://i.nhentai.net"
+    @Volatile
+    private var thumbCdnBase: String = "https://t.nhentai.net"
+
+    fun updateCdnServers(imageServers: List<String>, thumbServers: List<String>) {
+        imageServers.firstOrNull { it.isNotBlank() }?.let { raw ->
+            val clean = if (raw.startsWith("http")) raw else "https://$raw"
+            imageCdnBase = clean.trimEnd('/')
+        }
+        thumbServers.firstOrNull { it.isNotBlank() }?.let { raw ->
+            val clean = if (raw.startsWith("http")) raw else "https://$raw"
+            thumbCdnBase = clean.trimEnd('/')
+        }
+    }
 
     fun extensionForType(typeCode: String?): String = when (typeCode?.lowercase()) {
         "p", "png" -> "png"
@@ -247,18 +334,18 @@ object NhentaiImageUrlResolver {
 
     fun normalizeImagePath(path: String): String =
         if (path.startsWith("http://") || path.startsWith("https://")) path
-        else "$IMAGE_CDN/${path.trimStart('/')}"
+        else "$imageCdnBase/${path.trimStart('/')}"
 
     fun normalizeThumbPath(path: String): String =
         if (path.startsWith("http://") || path.startsWith("https://")) path
-        else "$THUMB_CDN/${path.trimStart('/')}"
+        else "$thumbCdnBase/${path.trimStart('/')}"
 
     fun resolvePageUrl(image: NhentaiImageDto, mediaId: String?, pageNumber: Int): String {
         image.url?.takeIf { it.startsWith("http") }?.let { return it }
         image.path?.takeIf { it.isNotBlank() }?.let { return normalizeImagePath(it) }
         val cleanMediaId = mediaId?.takeIf { it.isNotBlank() } ?: return ""
         val ext = extensionForType(image.t)
-        return "$IMAGE_CDN/galleries/$cleanMediaId/$pageNumber.$ext"
+        return "$imageCdnBase/galleries/$cleanMediaId/$pageNumber.$ext"
     }
 
     fun resolveThumbnailUrl(image: NhentaiImageDto, mediaId: String?, fileBaseName: String): String {
@@ -266,6 +353,6 @@ object NhentaiImageUrlResolver {
         image.path?.takeIf { it.isNotBlank() }?.let { return normalizeThumbPath(it) }
         val cleanMediaId = mediaId?.takeIf { it.isNotBlank() } ?: return ""
         val ext = extensionForType(image.t)
-        return "$THUMB_CDN/galleries/$cleanMediaId/$fileBaseName.$ext"
+        return "$thumbCdnBase/galleries/$cleanMediaId/$fileBaseName.$ext"
     }
 }

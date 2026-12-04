@@ -10,6 +10,8 @@ import com.example.mymangadexreader.data.secret.SecretAuthManager
 import com.example.mymangadexreader.data.secret.SecretFavoriteArtist
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
 import com.example.mymangadexreader.data.secret.SecretGallerySummary
+import com.example.mymangadexreader.data.secret.SecretOfflineGallery
+import com.example.mymangadexreader.data.secret.SecretOfflineManager
 import com.example.mymangadexreader.data.secret.SecretReadingStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +24,7 @@ import kotlinx.coroutines.launch
 enum class SecretFavoritesFilterTab(val label: String) {
     CLOUD_FAVORITES("☁️ Yêu thích (Tài khoản)"),
     LOCAL_FAVORITES("❤️ Yêu thích (Máy)"),
+    OFFLINE("📥 Đã tải"),
     FAVORITE_ARTISTS("🎨 Tác giả"),
     READING("📖 Đang đọc"),
     PLAN_TO_READ("📌 Để dành"),
@@ -35,12 +38,14 @@ data class SecretFavoritesUiState(
         else SecretFavoritesFilterTab.LOCAL_FAVORITES,
     val cloudFavorites: List<NhentaiGalleryDto> = emptyList(),
     val localFavorites: List<SecretGallerySummary> = emptyList(),
+    val offlineGalleries: List<SecretOfflineGallery> = emptyList(),
     val favoriteArtists: List<SecretFavoriteArtist> = emptyList(),
     val statusEntries: Map<Long, SecretReadingStatus> = emptyMap(),
     val statusItemsMap: Map<SecretReadingStatus, List<SecretGallerySummary>> = emptyMap(),
     val filterQuery: String = "",
     val isLoadingCloud: Boolean = false,
     val isLoadingMoreCloud: Boolean = false,
+    val isPickingRandom: Boolean = false,
     val currentCloudPage: Int = 1,
     val hasMoreCloud: Boolean = false,
     val error: String? = null,
@@ -50,6 +55,7 @@ data class SecretFavoritesUiState(
     fun countFor(tab: SecretFavoritesFilterTab): Int = when (tab) {
         SecretFavoritesFilterTab.CLOUD_FAVORITES -> cloudFavorites.size
         SecretFavoritesFilterTab.LOCAL_FAVORITES -> localFavorites.size
+        SecretFavoritesFilterTab.OFFLINE -> offlineGalleries.size
         SecretFavoritesFilterTab.FAVORITE_ARTISTS -> favoriteArtists.size
         SecretFavoritesFilterTab.READING -> statusItemsMap[SecretReadingStatus.READING]?.size ?: 0
         SecretFavoritesFilterTab.PLAN_TO_READ -> statusItemsMap[SecretReadingStatus.PLAN_TO_READ]?.size ?: 0
@@ -66,6 +72,14 @@ data class SecretFavoritesUiState(
         val base = when (selectedTab) {
             SecretFavoritesFilterTab.CLOUD_FAVORITES -> cloudFavorites.map { it.toSummary() }
             SecretFavoritesFilterTab.LOCAL_FAVORITES -> localFavorites
+            SecretFavoritesFilterTab.OFFLINE -> offlineGalleries.map {
+                SecretGallerySummary(
+                    id = it.id,
+                    title = it.title,
+                    coverUrl = if (it.coverPath.isNotBlank()) "file://${it.coverPath}" else "",
+                    numPages = it.numPages
+                )
+            }
             SecretFavoritesFilterTab.FAVORITE_ARTISTS -> emptyList()
             SecretFavoritesFilterTab.READING -> statusItemsMap[SecretReadingStatus.READING].orEmpty()
             SecretFavoritesFilterTab.PLAN_TO_READ -> statusItemsMap[SecretReadingStatus.PLAN_TO_READ].orEmpty()
@@ -126,6 +140,12 @@ class SecretFavoritesViewModel : ViewModel() {
                     statusEntries = statusPair.first,
                     statusItemsMap = statusPair.second
                 )
+            }
+            .launchIn(viewModelScope)
+
+        SecretOfflineManager.offlineGalleriesFlow
+            .onEach { list ->
+                _uiState.value = _uiState.value.copy(offlineGalleries = list)
             }
             .launchIn(viewModelScope)
     }
@@ -213,6 +233,10 @@ class SecretFavoritesViewModel : ViewModel() {
                 SecretFavoritesManager.setLocalFavorite(item, false)
                 _uiState.value = _uiState.value.copy(actionMessage = "Đã bỏ #${item.id} khỏi yêu thích trên máy")
             }
+            SecretFavoritesFilterTab.OFFLINE -> {
+                SecretOfflineManager.deleteOfflineGallery(item.id)
+                _uiState.value = _uiState.value.copy(actionMessage = "Đã xóa bản tải offline #${item.id}")
+            }
             SecretFavoritesFilterTab.FAVORITE_ARTISTS -> Unit
             SecretFavoritesFilterTab.READING,
             SecretFavoritesFilterTab.PLAN_TO_READ,
@@ -237,6 +261,25 @@ class SecretFavoritesViewModel : ViewModel() {
     fun removeFavoriteArtist(name: String) {
         SecretFavoritesManager.removeFavoriteArtist(name)
         _uiState.value = _uiState.value.copy(actionMessage = "Đã xóa tác giả \"$name\"")
+    }
+
+    fun pickRandomCloudFavorite(onSuccess: (Long) -> Unit) {
+        if (!_uiState.value.isLoggedIn || _uiState.value.isPickingRandom) return
+        _uiState.value = _uiState.value.copy(isPickingRandom = true)
+        viewModelScope.launch {
+            when (val res = NhentaiRepository.getRandomFavoriteId()) {
+                is NhentaiResult.Success -> {
+                    _uiState.value = _uiState.value.copy(isPickingRandom = false)
+                    onSuccess(res.data)
+                }
+                is NhentaiResult.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isPickingRandom = false,
+                        actionMessage = res.message
+                    )
+                }
+            }
+        }
     }
 
     fun clearActionMessage() {

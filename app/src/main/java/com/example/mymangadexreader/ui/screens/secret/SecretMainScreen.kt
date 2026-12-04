@@ -73,6 +73,7 @@ fun SecretMainScreen(
         )
     }
 
+    SecretAmoledTheme {
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -171,5 +172,6 @@ fun SecretMainScreen(
                 }
             }
         }
+    }
     }
 }

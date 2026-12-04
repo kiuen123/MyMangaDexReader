@@ -6,6 +6,7 @@ import com.example.mymangadexreader.data.secret.NhentaiErrorKind
 import com.example.mymangadexreader.data.secret.NhentaiRepository
 import com.example.mymangadexreader.data.secret.NhentaiResult
 import com.example.mymangadexreader.data.secret.SecretAuthManager
+import com.example.mymangadexreader.data.secret.SecretOfflineManager
 import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
 import com.example.mymangadexreader.ui.viewmodel.ReadingDirection
 import com.example.mymangadexreader.ui.viewmodel.ReadingMode
@@ -60,6 +61,36 @@ class SecretReaderViewModel : ViewModel() {
             autoScrollEnabled = false
         )
         viewModelScope.launch {
+            val offlineUris = SecretOfflineManager.getOfflinePageUris(galleryId)
+            val offlineMeta = SecretOfflineManager.getOfflineGallery(galleryId)
+            if (offlineUris != null && offlineUris.isNotEmpty()) {
+                val title = offlineMeta?.title?.takeIf { it.isNotBlank() } ?: "#$galleryId"
+                val coverUrl = offlineMeta?.coverPath?.takeIf { it.isNotBlank() }?.let { "file://$it" }
+                    ?: offlineUris.first()
+                val targetPage = when {
+                    initialPage >= 0 -> initialPage
+                    else -> SecretReadingHistoryManager.getSavedPage(galleryId)
+                }.coerceIn(0, (offlineUris.size - 1).coerceAtLeast(0))
+
+                _uiState.value = _uiState.value.copy(
+                    galleryId = galleryId,
+                    title = title,
+                    coverUrl = coverUrl,
+                    pages = offlineUris,
+                    currentPage = targetPage,
+                    isLoading = false,
+                    error = null
+                )
+                SecretReadingHistoryManager.updateProgress(
+                    galleryId = galleryId,
+                    title = title,
+                    coverUrl = coverUrl,
+                    currentPage = targetPage,
+                    numPages = offlineUris.size
+                )
+                return@launch
+            }
+
             when (val res = NhentaiRepository.getGalleryDetail(galleryId)) {
                 is NhentaiResult.Success -> {
                     val gallery = res.data

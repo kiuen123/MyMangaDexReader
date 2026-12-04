@@ -16,6 +16,7 @@ import com.example.mymangadexreader.data.local.AppDatabase
 import com.example.mymangadexreader.data.local.LegacyDataMigration
 import com.example.mymangadexreader.data.secret.SecretAuthManager
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
+import com.example.mymangadexreader.data.secret.SecretOfflineManager
 import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
 import com.example.mymangadexreader.data.secret.SecretTagCatalogManager
 import com.example.mymangadexreader.ui.theme.ThemePreference
@@ -48,5 +49,6 @@ class MyMangaDexApplication : Application() {
         SecretReadingHistoryManager.init()
         SecretFavoritesManager.init()
         SecretTagCatalogManager.init(applicationContext)
+        SecretOfflineManager.init(applicationContext)
     }
 }

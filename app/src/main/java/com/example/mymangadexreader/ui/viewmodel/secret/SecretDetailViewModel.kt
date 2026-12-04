@@ -5,8 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.mymangadexreader.data.secret.NhentaiCommentDto
 import com.example.mymangadexreader.data.secret.NhentaiErrorKind
 import com.example.mymangadexreader.data.secret.NhentaiGalleryDto
+import com.example.mymangadexreader.data.secret.NhentaiPublicUserProfileDto
 import com.example.mymangadexreader.data.secret.NhentaiRepository
 import com.example.mymangadexreader.data.secret.NhentaiResult
+import com.example.mymangadexreader.data.secret.NhentaiSuggestionDto
 import com.example.mymangadexreader.data.secret.SecretAuthManager
 import com.example.mymangadexreader.data.secret.SecretCollection
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
@@ -24,10 +26,18 @@ data class SecretDetailUiState(
     val gallery: NhentaiGalleryDto? = null,
     val relatedGalleries: List<NhentaiGalleryDto> = emptyList(),
     val comments: List<NhentaiCommentDto> = emptyList(),
+    val commentsPage: Int = 1,
+    val hasMoreComments: Boolean = true,
+    val isLoadingComments: Boolean = false,
+    val suggestions: List<NhentaiSuggestionDto> = emptyList(),
+    val isLoadingSuggestions: Boolean = false,
+    val publicProfile: NhentaiPublicUserProfileDto? = null,
+    val isLoadingPublicProfile: Boolean = false,
     val isLoading: Boolean = false,
     val error: String? = null,
     val isCloudflareBlocked: Boolean = false,
     val isLoggedIn: Boolean = !SecretAuthManager.getNhentaiToken().isNullOrBlank(),
+    val currentUsername: String? = SecretAuthManager.getCachedUsername(),
     val isLocalFavorite: Boolean = false,
     val isRemoteFavorite: Boolean = false,
     val readingStatus: SecretReadingStatus? = null,
@@ -229,5 +239,126 @@ class SecretDetailViewModel : ViewModel() {
 
     fun clearActionMessage() {
         _uiState.value = _uiState.value.copy(actionMessage = null)
+    }
+
+    fun loadMoreComments() {
+        val galleryId = currentGalleryId ?: return
+        if (_uiState.value.isLoadingComments || !_uiState.value.hasMoreComments) return
+        val nextPage = if (_uiState.value.comments.isEmpty()) 1 else _uiState.value.commentsPage + 1
+        _uiState.value = _uiState.value.copy(isLoadingComments = true)
+        viewModelScope.launch {
+            when (val res = NhentaiRepository.getGalleryComments(galleryId, page = nextPage)) {
+                is NhentaiResult.Success -> {
+                    val incoming = res.data
+                    val merged = (_uiState.value.comments + incoming).distinctBy { it.id }
+                    _uiState.value = _uiState.value.copy(
+                        comments = merged,
+                        commentsPage = nextPage,
+                        hasMoreComments = incoming.size >= 25,
+                        isLoadingComments = false
+                    )
+                }
+                is NhentaiResult.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isLoadingComments = false,
+                        hasMoreComments = false,
+                        actionMessage = res.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteComment(commentId: Long) {
+        val galleryId = currentGalleryId ?: return
+        viewModelScope.launch {
+            when (val res = NhentaiRepository.deleteComment(commentId, galleryId)) {
+                is NhentaiResult.Success -> {
+                    _uiState.value = _uiState.value.copy(
+                        comments = _uiState.value.comments.filterNot { it.id == commentId },
+                        actionMessage = "Đã xóa bình luận"
+                    )
+                }
+                is NhentaiResult.Error -> {
+                    _uiState.value = _uiState.value.copy(actionMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun flagComment(commentId: Long, category: String, reason: String) {
+        viewModelScope.launch {
+            when (val res = NhentaiRepository.flagComment(commentId, category, reason)) {
+                is NhentaiResult.Success -> {
+                    _uiState.value = _uiState.value.copy(actionMessage = "Đã gửi báo cáo bình luận")
+                }
+                is NhentaiResult.Error -> {
+                    _uiState.value = _uiState.value.copy(actionMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun loadPublicUserProfile(userId: Long, slug: String) {
+        _uiState.value = _uiState.value.copy(isLoadingPublicProfile = true, publicProfile = null)
+        viewModelScope.launch {
+            when (val res = NhentaiRepository.getPublicUserProfile(userId, slug)) {
+                is NhentaiResult.Success -> {
+                    _uiState.value = _uiState.value.copy(
+                        isLoadingPublicProfile = false,
+                        publicProfile = res.data
+                    )
+                }
+                is NhentaiResult.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isLoadingPublicProfile = false,
+                        actionMessage = res.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearPublicProfile() {
+        _uiState.value = _uiState.value.copy(publicProfile = null, isLoadingPublicProfile = false)
+    }
+
+    fun loadSuggestions() {
+        val galleryId = currentGalleryId ?: return
+        _uiState.value = _uiState.value.copy(isLoadingSuggestions = true)
+        viewModelScope.launch {
+            when (val res = NhentaiRepository.getGallerySuggestions(galleryId)) {
+                is NhentaiResult.Success -> {
+                    _uiState.value = _uiState.value.copy(
+                        suggestions = res.data,
+                        isLoadingSuggestions = false
+                    )
+                }
+                is NhentaiResult.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isLoadingSuggestions = false,
+                        actionMessage = res.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun voteSuggestion(suggestionId: String, vote: Int) {
+        val galleryId = currentGalleryId ?: return
+        viewModelScope.launch {
+            when (val res = NhentaiRepository.voteSuggestion(galleryId, suggestionId, vote)) {
+                is NhentaiResult.Success -> {
+                    val updated = res.data
+                    _uiState.value = _uiState.value.copy(
+                        suggestions = _uiState.value.suggestions.map { if (it.id == updated.id) updated else it },
+                        actionMessage = "Đã bình chọn đề xuất tag"
+                    )
+                }
+                is NhentaiResult.Error -> {
+                    _uiState.value = _uiState.value.copy(actionMessage = res.message)
+                }
+            }
+        }
     }
 }

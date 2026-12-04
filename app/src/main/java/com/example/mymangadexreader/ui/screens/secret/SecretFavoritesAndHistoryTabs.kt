@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -147,6 +148,18 @@ fun SecretFavoritesTab(
                             fontWeight = FontWeight.Bold
                         )
                         Row {
+                            if (uiState.selectedTab == SecretFavoritesFilterTab.CLOUD_FAVORITES && uiState.isLoggedIn) {
+                                IconButton(
+                                    onClick = { viewModel.pickRandomCloudFavorite(onGalleryClick) },
+                                    enabled = !uiState.isPickingRandom
+                                ) {
+                                    if (uiState.isPickingRandom) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Default.Casino, contentDescription = "Ngẫu nhiên trong Yêu thích")
+                                    }
+                                }
+                            }
                             if (uiState.selectedTab == SecretFavoritesFilterTab.FAVORITE_ARTISTS) {
                                 IconButton(onClick = { showAddArtistDialog = true }) {
                                     Icon(Icons.Default.Add, contentDescription = "Thêm tác giả")

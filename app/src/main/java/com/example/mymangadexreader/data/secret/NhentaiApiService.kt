@@ -99,4 +99,88 @@ interface NhentaiApiService {
     suspend fun refreshToken(
         @Body body: NhentaiRefreshRequest
     ): Response<NhentaiAuthResponse>
+
+    @GET("api/v2/cdn")
+    suspend fun getCdnConfig(): Response<NhentaiCdnConfigResponse>
+
+    @GET("api/v2/galleries/popular")
+    suspend fun getPopularGalleries(): Response<List<NhentaiGalleryDto>>
+
+    @GET("api/v2/favorites/random")
+    suspend fun getRandomFavorite(): Response<JsonElement>
+
+    @POST("api/v2/galleries/{id}/download")
+    suspend fun getGalleryDownloadUrl(
+        @Path("id") galleryId: Long
+    ): Response<NhentaiDownloadResponse>
+
+    @POST("api/v2/tags/search")
+    suspend fun searchTags(
+        @Body body: NhentaiTagSearchRequest
+    ): Response<JsonElement>
+
+    @GET("api/v2/tags/ids")
+    suspend fun getTagsByIds(
+        @Query("ids") ids: String
+    ): Response<JsonElement>
+
+    @GET("api/v2/galleries/{id}/comments")
+    suspend fun getGalleryComments(
+        @Path("id") galleryId: Long,
+        @Query("page") page: Int = 1,
+        @Query("per_page") perPage: Int = 25
+    ): Response<JsonElement>
+
+    @DELETE("api/v2/comments/{comment_id}")
+    suspend fun deleteComment(
+        @Path("comment_id") commentId: Long
+    ): Response<NhentaiSuccessResponse>
+
+    @POST("api/v2/comments/{comment_id}/flag")
+    suspend fun flagComment(
+        @Path("comment_id") commentId: Long,
+        @Body body: NhentaiFlagCommentRequest
+    ): Response<NhentaiSuccessResponse>
+
+    @GET("api/v2/users/{user_id}/{slug}")
+    suspend fun getPublicUserProfile(
+        @Path("user_id") userId: Long,
+        @Path("slug") slug: String
+    ): Response<NhentaiPublicUserProfileDto>
+
+    @GET("api/v2/galleries/{id}/suggestions")
+    suspend fun getGallerySuggestions(
+        @Path("id") galleryId: Long
+    ): Response<JsonElement>
+
+    @POST("api/v2/galleries/{id}/suggestions/{suggestion_id}/vote")
+    suspend fun voteSuggestion(
+        @Path("id") galleryId: Long,
+        @Path("suggestion_id") suggestionId: String,
+        @Body body: NhentaiSuggestionVoteRequest
+    ): Response<NhentaiSuggestionDto>
+
+    @GET("api/v2/user/keys")
+    suspend fun getApiKeys(): Response<JsonElement>
+
+    @POST("api/v2/user/keys")
+    suspend fun createApiKey(
+        @Body body: NhentaiCreateApiKeyRequest
+    ): Response<NhentaiApiKeyDto>
+
+    @DELETE("api/v2/user/keys/{key_id}")
+    suspend fun revokeApiKey(
+        @Path("key_id") keyId: String
+    ): Response<NhentaiSuccessResponse>
+
+    @GET("api/v2/auth/sessions")
+    suspend fun getAuthSessions(): Response<JsonElement>
+
+    @DELETE("api/v2/auth/sessions/{session_id}")
+    suspend fun revokeSession(
+        @Path("session_id") sessionId: String
+    ): Response<NhentaiSuccessResponse>
+
+    @POST("api/v2/auth/logout/all")
+    suspend fun logoutAllSessions(): Response<NhentaiSuccessResponse>
 }

@@ -1,4 +1,4 @@
-package com.example.mymangadexreader.ui.screens.secret
+﻿package com.example.mymangadexreader.ui.screens.secret
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -38,13 +38,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.mymangadexreader.data.secret.NhentaiApiKeyDto
 import com.example.mymangadexreader.data.secret.NhentaiImageLoader
 import com.example.mymangadexreader.data.secret.NhentaiLanguageFilter
+import com.example.mymangadexreader.data.secret.NhentaiRepository
+import com.example.mymangadexreader.data.secret.NhentaiResult
+import com.example.mymangadexreader.data.secret.NhentaiSessionDto
 import com.example.mymangadexreader.data.secret.SecretAuthManager
 import com.example.mymangadexreader.data.secret.SecretCollection
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
+import com.example.mymangadexreader.data.secret.SecretOfflineManager
 import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
 import com.example.mymangadexreader.data.secret.SecretTagCatalogManager
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -446,7 +452,10 @@ fun SecretProfileTab(
 
     var autoLockBg by remember { mutableStateOf(SecretAuthManager.autoLockOnBackground) }
     var allowSaveGallery by remember { mutableStateOf(SecretAuthManager.allowSaveToGallery) }
+    var blurBlacklisted by remember { mutableStateOf(SecretAuthManager.blurBlacklistedInsteadOfHide) }
+    var amoledTheme by remember { mutableStateOf(SecretAuthManager.secretAmoledTheme) }
     var showChangePwd by remember { mutableStateOf(false) }
+    var showKeysSessionsDialog by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -464,6 +473,13 @@ fun SecretProfileTab(
                 showChangePwd = false
                 statusMessage = "Đã đổi mật khẩu riêng tư"
             }
+        )
+    }
+
+    if (showKeysSessionsDialog) {
+        AccountSecurityManagementDialog(
+            onMessage = { statusMessage = it },
+            onDismiss = { showKeysSessionsDialog = false }
         )
     }
 
@@ -583,6 +599,17 @@ fun SecretProfileTab(
                             Icon(Icons.Default.Public, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Xác thực Cloudflare (WebView)")
+                        }
+
+                        if (uiState.isLoggedIn) {
+                            OutlinedButton(
+                                onClick = { showKeysSessionsDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Quản lý API Key & Phiên đăng nhập")
+                            }
                         }
                     }
                 }
@@ -737,6 +764,50 @@ fun SecretProfileTab(
                             )
                         }
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Làm mờ truyện dính Blacklist", fontWeight = FontWeight.Medium)
+                                Text(
+                                    "Bật: làm mờ ảnh bìa vẫn cho xem • Tắt: ẩn hẳn khỏi danh sách",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = blurBlacklisted,
+                                onCheckedChange = {
+                                    blurBlacklisted = it
+                                    SecretAuthManager.blurBlacklistedInsteadOfHide = it
+                                }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Nền đen tuyền (AMOLED)", fontWeight = FontWeight.Medium)
+                                Text(
+                                    "Áp dụng nền đen #000000 riêng cho khu vực riêng tư",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = amoledTheme,
+                                onCheckedChange = {
+                                    amoledTheme = it
+                                    SecretAuthManager.secretAmoledTheme = it
+                                }
+                            )
+                        }
+
                         HorizontalDivider()
 
                         OutlinedButton(
@@ -754,7 +825,8 @@ fun SecretProfileTab(
                                 SecretAuthManager.clearSearchHistory()
                                 SecretAuthManager.clearSavedFilters()
                                 SecretTagCatalogManager.clearCatalog()
-                                statusMessage = "Đã xóa sạch lịch sử, yêu thích cục bộ, DB tag/tác giả và cache ảnh"
+                                SecretOfflineManager.clearAll(context)
+                                statusMessage = "Đã xóa sạch lịch sử, yêu thích, offline, DB tag/tác giả và cache ảnh"
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -781,4 +853,206 @@ fun SecretProfileTab(
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccountSecurityManagementDialog(
+    onMessage: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var tabIndex by remember { mutableIntStateOf(0) }
+    var isLoading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var keys by remember { mutableStateOf<List<NhentaiApiKeyDto>>(emptyList()) }
+    var sessions by remember { mutableStateOf<List<NhentaiSessionDto>>(emptyList()) }
+    var newKeyName by remember { mutableStateOf("") }
+    var createdKeySecret by remember { mutableStateOf<String?>(null) }
+
+    fun reload() {
+        isLoading = true
+        error = null
+        scope.launch {
+            if (tabIndex == 0) {
+                when (val res = NhentaiRepository.getApiKeys()) {
+                    is NhentaiResult.Success -> keys = res.data
+                    is NhentaiResult.Error -> error = res.message
+                }
+            } else {
+                when (val res = NhentaiRepository.getAuthSessions()) {
+                    is NhentaiResult.Success -> sessions = res.data
+                    is NhentaiResult.Error -> error = res.message
+                }
+            }
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(tabIndex) {
+        reload()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("API Key & Phiên đăng nhập", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PrimaryTabRow(selectedTabIndex = tabIndex) {
+                    Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("API Keys") })
+                    Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Phiên") })
+                }
+
+                if (isLoading) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    }
+                } else if (error != null) {
+                    Text(error ?: "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                } else if (tabIndex == 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newKeyName,
+                            onValueChange = { newKeyName = it },
+                            label = { Text("Tên Key mới") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            enabled = newKeyName.isNotBlank(),
+                            onClick = {
+                                val label = newKeyName.trim()
+                                newKeyName = ""
+                                scope.launch {
+                                    when (val res = NhentaiRepository.createApiKey(label)) {
+                                        is NhentaiResult.Success -> {
+                                            createdKeySecret = res.data.key
+                                            reload()
+                                        }
+                                        is NhentaiResult.Error -> onMessage(res.message)
+                                    }
+                                }
+                            }
+                        ) { Text("Tạo") }
+                    }
+
+                    createdKeySecret?.let { sec ->
+                        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp)) {
+                            Text(
+                                text = "Key mới: $sec",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 240.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(keys, key = { it.id }) { k ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(k.name.ifBlank { k.id }, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                        k.prefix?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    }
+                                    IconButton(onClick = {
+                                        scope.launch {
+                                            when (val res = NhentaiRepository.revokeApiKey(k.id)) {
+                                                is NhentaiResult.Success -> {
+                                                    onMessage("Đã thu hồi API Key")
+                                                    reload()
+                                                }
+                                                is NhentaiResult.Error -> onMessage(res.message)
+                                            }
+                                        }
+                                    }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Thu hồi", tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                when (val res = NhentaiRepository.logoutAllSessions()) {
+                                    is NhentaiResult.Success -> {
+                                        onMessage("Đã đăng xuất tất cả phiên")
+                                        reload()
+                                    }
+                                    is NhentaiResult.Error -> onMessage(res.message)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Đăng xuất tất cả thiết bị khác")
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 240.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(sessions, key = { it.id }) { s ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = (s.userAgent ?: s.id).take(48),
+                                            fontWeight = if (s.current) FontWeight.Bold else FontWeight.Medium,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                s.ipAddress?.let { append(it) }
+                                                if (s.current) append(" • Hiện tại")
+                                            }.ifBlank { s.id },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (!s.current) {
+                                        IconButton(onClick = {
+                                            scope.launch {
+                                                when (val res = NhentaiRepository.revokeSession(s.id)) {
+                                                    is NhentaiResult.Success -> {
+                                                        onMessage("Đã thu hồi phiên")
+                                                        reload()
+                                                    }
+                                                    is NhentaiResult.Error -> onMessage(res.message)
+                                                }
+                                            }
+                                        }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Thu hồi", tint = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Đóng") }
+        }
+    )
 }
