@@ -278,6 +278,52 @@ fun ReaderSettingSwitchRow(
     }
 }
 
+/** Left page of [spread], except that the last spread reports the last page so the chapter can be finished. */
+internal fun pageOfSpread(spread: Int, pageCount: Int, doublePageSpread: Boolean): Int {
+    val lastPage = (pageCount - 1).coerceAtLeast(0)
+    if (!doublePageSpread) return spread.coerceAtMost(lastPage)
+    return if (spread * 2 + 1 >= lastPage) lastPage else spread * 2
+}
+
+/**
+ * Page to report while scrolling, or null past the last page. A last page shorter than the screen never becomes
+ * the first visible item, so it also counts once its bottom was scrolled into view. It has to be loaded: pages
+ * without an image yet are so small that all of them fit on the screen. [resumedAtEnd] keeps the saved last page
+ * after a rotation, until the reader scrolls.
+ */
+internal fun pageOfScroll(
+    firstVisible: Int,
+    pageCount: Int,
+    lastPageLoaded: Boolean,
+    scrolledForward: Boolean,
+    lastPageBottom: Int?,
+    viewportEnd: Int,
+    resumedAtEnd: Boolean = false
+): Int? {
+    if (resumedAtEnd) return pageCount - 1
+    val finished = lastPageLoaded && scrolledForward && lastPageBottom != null && lastPageBottom <= viewportEnd
+    return if (finished) pageCount - 1 else firstVisible.takeIf { it < pageCount }
+}
+
+/**
+ * Page to scroll to when [currentPage] was changed by a button or the slider, or null to stay. One page back from a
+ * last page that was reached by scrolling is often on screen already, so step back from the first visible page.
+ */
+internal fun scrollTarget(
+    currentPage: Int,
+    reportedPage: Int?,
+    firstVisible: Int,
+    firstVisibleOffset: Int,
+    pageCount: Int
+): Int? {
+    if (currentPage == reportedPage || currentPage !in 0 until pageCount) return null
+    val backFromEnd = reportedPage == pageCount - 1 && currentPage == pageCount - 2
+    if (backFromEnd && firstVisible <= currentPage) {
+        return if (firstVisibleOffset > 0) firstVisible else (firstVisible - 1).coerceAtLeast(0)
+    }
+    return currentPage.takeIf { it != firstVisible }
+}
+
 @Composable
 fun ScrollReadingMode(
     pages: List<String>,
@@ -300,16 +346,37 @@ fun ScrollReadingMode(
         initialFirstVisibleItemIndex = currentPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
     )
 
-    LaunchedEffect(listState.firstVisibleItemIndex) {
-        if (listState.firstVisibleItemIndex < pages.size) {
-            onPageChange(listState.firstVisibleItemIndex)
+    var lastPageLoaded by remember(pages) { mutableStateOf(false) }
+    val latestPage by rememberUpdatedState(currentPage)
+    val reportedPage by remember(pages) {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            pageOfScroll(
+                firstVisible = listState.firstVisibleItemIndex,
+                pageCount = pages.size,
+                lastPageLoaded = lastPageLoaded,
+                scrolledForward = listState.lastScrolledForward,
+                lastPageBottom = layout.visibleItemsInfo.lastOrNull { it.index == pages.lastIndex }
+                    ?.let { it.offset + it.size },
+                viewportEnd = layout.viewportEndOffset,
+                resumedAtEnd = latestPage == pages.lastIndex &&
+                    !listState.lastScrolledForward && !listState.lastScrolledBackward
+            )
         }
     }
 
+    LaunchedEffect(reportedPage) {
+        reportedPage?.let(onPageChange)
+    }
+
     LaunchedEffect(currentPage) {
-        if (listState.firstVisibleItemIndex != currentPage && currentPage in pages.indices) {
-            listState.scrollToItem(currentPage)
-        }
+        scrollTarget(
+            currentPage = currentPage,
+            reportedPage = reportedPage,
+            firstVisible = listState.firstVisibleItemIndex,
+            firstVisibleOffset = listState.firstVisibleItemScrollOffset,
+            pageCount = pages.size
+        )?.let { listState.scrollToItem(it) }
     }
 
     LaunchedEffect(autoScrollEnabled, autoScrollSpeed) {
@@ -332,7 +399,8 @@ fun ScrollReadingMode(
                 autoCropBorders = autoCropBorders,
                 imageLoader = imageLoader,
                 onTap = onToggleControls,
-                onLongPress = { onLongPressPage(index + 1, pageUrl) }
+                onLongPress = { onLongPressPage(index + 1, pageUrl) },
+                onLoaded = { if (index == pages.lastIndex) lastPageLoaded = true }
             )
         }
         if (hasNextChapter) {
@@ -391,8 +459,7 @@ fun PageReadingMode(
 
     LaunchedEffect(pagerState.currentPage) {
         if (pagerState.currentPage < spreadCount) {
-            val mappedPage = if (doublePageSpread) pagerState.currentPage * 2 else pagerState.currentPage
-            onPageChange(mappedPage.coerceAtMost((pages.size - 1).coerceAtLeast(0)))
+            onPageChange(pageOfSpread(pagerState.currentPage, pages.size, doublePageSpread))
         }
     }
 
@@ -656,7 +723,8 @@ fun PageImage(
     autoCropBorders: Boolean = false,
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
     onTap: () -> Unit,
-    onLongPress: () -> Unit = {}
+    onLongPress: () -> Unit = {},
+    onLoaded: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var isLoading by remember { mutableStateOf(true) }
@@ -733,7 +801,10 @@ fun PageImage(
             imageLoader = imageLoader,
             contentDescription = "Trang $pageNumber",
             contentScale = if (fillHeight) ContentScale.Fit else ContentScale.FillWidth,
-            onState = { state -> isLoading = state is AsyncImagePainter.State.Loading },
+            onState = { state ->
+                isLoading = state is AsyncImagePainter.State.Loading
+                if (state is AsyncImagePainter.State.Success) onLoaded()
+            },
             modifier = (if (fillHeight) Modifier.fillMaxSize()
             else Modifier.fillMaxWidth().wrapContentHeight())
                 .graphicsLayer {

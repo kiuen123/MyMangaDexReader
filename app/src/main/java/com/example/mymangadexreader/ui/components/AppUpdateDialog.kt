@@ -23,24 +23,23 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mymangadexreader.BuildConfig
 import com.example.mymangadexreader.data.ApkDownloadState
 import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.AppReleaseInfo
 import com.example.mymangadexreader.data.AppUpdateManager
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
@@ -52,14 +51,16 @@ fun AppUpdateDialog(
     onInstallError: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var downloadState by remember(release.tagName) { mutableStateOf<ApkDownloadState>(ApkDownloadState.Idle) }
-    var downloadJob by remember { mutableStateOf<Job?>(null) }
-    var needsInstallPermission by remember { mutableStateOf(false) }
-    var downloadedFileForPermission by remember { mutableStateOf<File?>(null) }
+    val downloader = AppUpdateManager.apkDownloader
+    val download by downloader.current.collectAsStateWithLifecycle()
+    val downloadState = download?.takeIf { it.tagName == release.tagName }?.state ?: ApkDownloadState.Idle
+    var needsInstallPermission by rememberSaveable { mutableStateOf(false) }
 
     val triggerInstall: (File) -> Unit = { apkFile ->
-        if (AppUpdateManager.canInstallPackages(context)) {
+        if (!apkFile.exists()) {
+            // The cache was cleared after the download: offer the download again.
+            downloader.cancel()
+        } else if (AppUpdateManager.canInstallPackages(context)) {
             val res = AppUpdateManager.launchApkInstaller(context, apkFile)
             if (res.isFailure) {
                 onInstallError(
@@ -70,7 +71,6 @@ fun AppUpdateDialog(
                 onDismiss()
             }
         } else {
-            downloadedFileForPermission = apkFile
             needsInstallPermission = true
         }
     }
@@ -78,29 +78,23 @@ fun AppUpdateDialog(
     val unknownSourcesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
-        val pendingFile = downloadedFileForPermission
+        val pendingFile = (downloadState as? ApkDownloadState.Downloaded)?.apkFile
         if (pendingFile != null && AppUpdateManager.canInstallPackages(context)) {
             needsInstallPermission = false
             triggerInstall(pendingFile)
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            downloadJob?.cancel()
+    LaunchedEffect(download) {
+        if (download?.openInstaller == true && downloadState is ApkDownloadState.Downloaded) {
+            downloader.installerOpened()
+            triggerInstall(downloadState.apkFile)
         }
     }
 
     val startDownload: () -> Unit = {
-        downloadJob?.cancel()
-        downloadJob = scope.launch {
-            val finalState = AppUpdateManager.downloadApk(context, release) { state ->
-                downloadState = state
-            }
-            if (finalState is ApkDownloadState.Downloaded) {
-                triggerInstall(finalState.apkFile)
-            }
-        }
+        val appContext = context.applicationContext
+        downloader.start(release.tagName) { onState -> AppUpdateManager.downloadApk(appContext, release, onState) }
     }
 
     AlertDialog(
@@ -206,8 +200,7 @@ fun AppUpdateDialog(
             when (val state = downloadState) {
                 is ApkDownloadState.Downloading -> {
                     TextButton(onClick = {
-                        downloadJob?.cancel()
-                        downloadState = ApkDownloadState.Idle
+                        downloader.cancel()
                     }) {
                         Text("Hủy tải")
                     }

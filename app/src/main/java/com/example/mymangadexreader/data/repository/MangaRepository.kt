@@ -45,9 +45,12 @@ data class TrackedMangaItem(
 
 sealed class Result<out T> {
     data class Success<T>(val data: T) : Result<T>()
-    data class Error(val message: String) : Result<Nothing>()
+    data class Error(val message: String, val code: Int? = null) : Result<Nothing>()
     object Loading : Result<Nothing>()
 }
+
+/** Other errors (rate limit, server down) say nothing about the token, so it must be kept for the next try. */
+internal fun isRefreshTokenRejected(httpCode: Int): Boolean = httpCode == 400 || httpCode == 401
 
 object MangaRepository {
 
@@ -352,7 +355,7 @@ object MangaRepository {
             if (response.isSuccessful && response.body() != null) {
                 Result.Success(response.body()!!)
             } else {
-                Result.Error("Error: ${response.code()} ${response.message()}")
+                Result.Error("Error: ${response.code()} ${response.message()}", code = response.code())
             }
         } catch (e: Exception) {
             Result.Error(e.localizedMessage ?: "Network error")
@@ -1128,7 +1131,7 @@ object MangaRepository {
                 }
                 true
             } else {
-                TokenManager.refreshToken = null   // refresh token expired/invalid
+                if (isRefreshTokenRejected(response.code())) TokenManager.refreshToken = null
                 false
             }
         } catch (e: Exception) {

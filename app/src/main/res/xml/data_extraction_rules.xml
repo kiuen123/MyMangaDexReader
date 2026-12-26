@@ -1,19 +1,32 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Everything is backed up except credentials, Secret Mode data and WebView cookies.
+    The encrypted preferences are useless on another device anyway: their key never leaves this one.
+    Keep backup_rules.xml (Android 11 and lower) and data_extraction_rules.xml (Android 12+) in step.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="sharedpref" path="auth_prefs.xml" />
+        <exclude domain="sharedpref" path="auth_prefs_encrypted.xml" />
+        <exclude domain="sharedpref" path="secret_vault_prefs_encrypted.xml" />
+        <exclude domain="sharedpref" path="secret_vault_prefs_encrypted_fallback.xml" />
+        <exclude domain="database" path="secret_catalog.db" />
+        <exclude domain="database" path="secret_catalog.db-wal" />
+        <exclude domain="database" path="secret_catalog.db-shm" />
+        <exclude domain="database" path="secret_catalog.db-journal" />
+        <exclude domain="file" path="secret_offline" />
+        <exclude domain="root" path="app_webview" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="sharedpref" path="auth_prefs.xml" />
+        <exclude domain="sharedpref" path="auth_prefs_encrypted.xml" />
+        <exclude domain="sharedpref" path="secret_vault_prefs_encrypted.xml" />
+        <exclude domain="sharedpref" path="secret_vault_prefs_encrypted_fallback.xml" />
+        <exclude domain="database" path="secret_catalog.db" />
+        <exclude domain="database" path="secret_catalog.db-wal" />
+        <exclude domain="database" path="secret_catalog.db-shm" />
+        <exclude domain="database" path="secret_catalog.db-journal" />
+        <exclude domain="file" path="secret_offline" />
+        <exclude domain="root" path="app_webview" />
     </device-transfer>
-    -->
 </data-extraction-rules>

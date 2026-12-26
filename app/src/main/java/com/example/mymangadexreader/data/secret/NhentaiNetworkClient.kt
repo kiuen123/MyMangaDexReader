@@ -4,6 +4,7 @@ import com.example.mymangadexreader.BuildConfig
 import okhttp3.Authenticator
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -92,13 +93,31 @@ object NhentaiNetworkClient {
     @Volatile
     var tokenRefresher: ((failedToken: String) -> String?)? = null
 
-    private val tokenAuthenticator = Authenticator { _: Route?, response: Response ->
+    private val tokenAuthenticator = refreshingAuthenticator(
+        refreshableToken = {
+            SecretAuthManager.getNhentaiToken()?.takeIf {
+                !SecretAuthManager.isStaticApiKey(it) && !SecretAuthManager.getNhentaiRefreshToken().isNullOrBlank()
+            }
+        },
+        refresh = { failedToken -> tokenRefresher?.invoke(failedToken) }
+    )
+
+    /**
+     * Requests that got a 401 block their connection slots until the refresh is done, so the refresh needs its own
+     * dispatcher. It has no authenticator: a rejected refresh must not try to refresh again.
+     */
+    internal fun refreshClientFor(client: OkHttpClient): OkHttpClient = client.newBuilder()
+        .dispatcher(Dispatcher())
+        .authenticator(Authenticator.NONE)
+        .build()
+
+    internal fun refreshingAuthenticator(
+        refreshableToken: () -> String?,
+        refresh: (failedToken: String) -> String?
+    ) = Authenticator { _: Route?, response: Response ->
         if (responseCount(response) >= 2) return@Authenticator null
-        val token = SecretAuthManager.getNhentaiToken() ?: return@Authenticator null
-        if (SecretAuthManager.isStaticApiKey(token)) return@Authenticator null
-        val refresh = SecretAuthManager.getNhentaiRefreshToken() ?: return@Authenticator null
-        if (refresh.isBlank()) return@Authenticator null
-        val newToken = tokenRefresher?.invoke(token) ?: return@Authenticator null
+        val token = refreshableToken() ?: return@Authenticator null
+        val newToken = refresh(token) ?: return@Authenticator null
         val scheme = SecretAuthManager.getAuthHeaderScheme()
         response.request.newBuilder()
             .header(scheme.headerName, "${scheme.prefix}$newToken")
@@ -162,14 +181,17 @@ object NhentaiNetworkClient {
             .build()
     }
 
-    val apiService: NhentaiApiService by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_URL)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-            .create(NhentaiApiService::class.java)
-    }
+    val apiService: NhentaiApiService by lazy { createApiService(okHttpClient) }
+
+    /** Only for the token refresh call. */
+    val refreshApiService: NhentaiApiService by lazy { createApiService(refreshClientFor(okHttpClient)) }
+
+    private fun createApiService(client: OkHttpClient): NhentaiApiService = Retrofit.Builder()
+        .baseUrl(BASE_URL)
+        .client(client)
+        .addConverterFactory(GsonConverterFactory.create())
+        .build()
+        .create(NhentaiApiService::class.java)
 
     fun clearSessionCookies() {
         sessionCookies.clear()

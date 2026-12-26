@@ -79,7 +79,7 @@ fun UpdatesScreen(
                             Icon(Icons.Default.DoneAll, contentDescription = "Đánh dấu đã xem")
                         }
                     }
-                    IconButton(onClick = { viewModel.loadUpdates(context) }) {
+                    IconButton(onClick = { viewModel.loadUpdates() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Làm mới")
                     }
                 },
@@ -196,7 +196,7 @@ fun UpdatesScreen(
                                 text = uiState.error ?: "Lỗi không xác định",
                                 color = MaterialTheme.colorScheme.error
                             )
-                            Button(onClick = { viewModel.loadUpdates(context) }) {
+                            Button(onClick = { viewModel.loadUpdates() }) {
                                 Text("Thử lại")
                             }
                         }

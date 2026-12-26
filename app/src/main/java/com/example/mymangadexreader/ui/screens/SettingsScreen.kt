@@ -1,6 +1,9 @@
 package com.example.mymangadexreader.ui.screens
 
 import android.content.Context
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -20,6 +23,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
@@ -81,7 +86,7 @@ fun SettingsScreen(
     var hideInRecents by remember { mutableStateOf(AppPreferences.hideInRecents) }
     var autoCheckAppUpdate by remember { mutableStateOf(AppPreferences.autoCheckAppUpdate) }
     var isCheckingAppUpdate by remember { mutableStateOf(false) }
-    var availableAppUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var availableAppUpdate by rememberSaveable { mutableStateOf<AppReleaseInfo?>(null) }
     var cacheSizeBytes by remember { mutableLongStateOf(getCoilCacheSizeBytes(context)) }
     var snackbarMessage by remember { mutableStateOf<String?>(null) }
     val isSecretUnlocked by SecretModeManager.isUnlockedFlow.collectAsStateWithLifecycle()
@@ -91,23 +96,30 @@ fun SettingsScreen(
     var autoLockOnBg by remember { mutableStateOf(SecretAuthManager.autoLockOnBackground) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    // The app lock removes this screen while the file picker is open, so backup work belongs to the activity.
+    val backupScope = (LocalActivity.current as? ComponentActivity)?.lifecycleScope ?: scope
+    val showBackupResult: (String) -> Unit = {
+        Toast.makeText(context.applicationContext, it, Toast.LENGTH_LONG).show()
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null) {
+        if (uri != null) backupScope.launch {
             val res = BackupManager.exportToUri(context, uri)
-            snackbarMessage = if (res.isSuccess) "Đã xuất sao lưu thành công"
-            else "Xuất sao lưu thất bại: ${res.exceptionOrNull()?.localizedMessage}"
+            showBackupResult(
+                if (res.isSuccess) "Đã xuất sao lưu thành công"
+                else "Xuất sao lưu thất bại: ${res.exceptionOrNull()?.localizedMessage}"
+            )
         }
     }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
+        if (uri != null) backupScope.launch {
             val res = BackupManager.importFromUri(context, uri)
-            snackbarMessage = if (res.isSuccess) {
+            val message = if (res.isSuccess) {
                 readingMode = AppPreferences.readingMode
                 readingDirection = AppPreferences.readingDirection
                 dataSaver = AppPreferences.dataSaver
@@ -126,6 +138,7 @@ fun SettingsScreen(
             } else {
                 "Khôi phục thất bại: ${res.exceptionOrNull()?.localizedMessage}"
             }
+            showBackupResult(message)
         }
     }
 

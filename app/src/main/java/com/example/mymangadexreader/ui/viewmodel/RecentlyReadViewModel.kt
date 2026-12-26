@@ -69,6 +69,13 @@ class RecentlyReadViewModel : ViewModel() {
                         mangaId = entry.mangaId,
                         mangaTitle = entry.mangaTitle
                     )
+                } else if (ChapterNavigationManager.currentMangaId != entry.mangaId) {
+                    ChapterNavigationManager.setChapterList(
+                        list = listOf(ChapterNavigationManager.ChapterInfo(entry.chapterId, entry.chapterTitle)),
+                        clickedChapterId = entry.chapterId,
+                        mangaId = entry.mangaId,
+                        mangaTitle = entry.mangaTitle
+                    )
                 }
             } finally {
                 _loadingMangaIds.value = _loadingMangaIds.value - entry.mangaId

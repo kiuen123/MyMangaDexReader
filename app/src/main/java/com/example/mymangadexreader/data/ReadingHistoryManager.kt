@@ -159,9 +159,9 @@ object ReadingHistoryManager {
         readChapterIds: Set<String>,
         restoredChapterPages: Map<String, Int>
     ) {
-        val mergedEntries = (entries + _entries.value)
-            .distinctBy { it.mangaId }
+        val mergedEntries = (_entries.value + entries)
             .sortedByDescending { it.lastReadAt }
+            .distinctBy { it.mangaId }
         _entries.value = mergedEntries
 
         val mergedRead = _readChapterIds.value + readChapterIds

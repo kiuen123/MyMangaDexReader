@@ -39,6 +39,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.imageLoader
@@ -49,6 +50,7 @@ import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.reader.PageReadingMode
 import com.example.mymangadexreader.ui.reader.ReaderSettingsBottomSheet
 import com.example.mymangadexreader.ui.reader.ScrollReadingMode
+import com.example.mymangadexreader.ui.reader.rememberGalleryPermission
 import com.example.mymangadexreader.ui.viewmodel.ReaderViewModel
 import com.example.mymangadexreader.ui.viewmodel.ReadingMode
 import kotlinx.coroutines.launch
@@ -71,6 +73,7 @@ fun ReaderScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var longPressedPage by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    val withGalleryPermission = rememberGalleryPermission()
     var showReportDialog by remember { mutableStateOf(false) }
 
     val openForumThread: () -> Unit = {
@@ -81,6 +84,11 @@ fun ReaderScreen(
                 )
             }
         }
+    }
+
+    LifecycleStartEffect(viewModel) {
+        viewModel.onReaderVisible()
+        onStopOrDispose { viewModel.onReaderHidden() }
     }
 
     LaunchedEffect(chapterId) {
@@ -194,17 +202,19 @@ fun ReaderScreen(
                     FilledTonalButton(
                         onClick = {
                             longPressedPage = null
-                            scope.launch {
-                                val res = PageImageActionsHelper.savePageToGallery(
-                                    context,
-                                    pageUrl,
-                                    uiState.chapterTitle,
-                                    pageNum
-                                )
-                                snackbarHostState.showSnackbar(
-                                    if (res.isSuccess) "Đã lưu trang $pageNum vào thư viện ảnh"
-                                    else "Lưu thất bại: ${res.exceptionOrNull()?.localizedMessage}"
-                                )
+                            withGalleryPermission {
+                                scope.launch {
+                                    val res = PageImageActionsHelper.savePageToGallery(
+                                        context,
+                                        pageUrl,
+                                        uiState.chapterTitle,
+                                        pageNum
+                                    )
+                                    snackbarHostState.showSnackbar(
+                                        if (res.isSuccess) "Đã lưu trang $pageNum vào thư viện ảnh"
+                                        else "Lưu thất bại: ${res.exceptionOrNull()?.localizedMessage}"
+                                    )
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth()

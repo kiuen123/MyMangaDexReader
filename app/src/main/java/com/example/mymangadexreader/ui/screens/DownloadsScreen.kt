@@ -56,6 +56,7 @@ fun DownloadsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        queueItems.forEach { ChapterDownloadWorker.cancel(context, it.chapterId) }
                         DownloadManager.deleteAll()
                         showClearAllDialog = false
                     },

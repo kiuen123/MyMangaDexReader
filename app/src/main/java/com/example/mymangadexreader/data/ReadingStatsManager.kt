@@ -27,6 +27,15 @@ data class ReadingStatsSummary(
     val last7DaysMinutes: List<Pair<String, Int>> = emptyList()
 )
 
+/** Backup row ids belong to another database: they are dropped so rows are added instead of replacing local ones. */
+internal fun sessionsToRestore(
+    existing: List<ReadingStatsSessionEntity>,
+    backup: List<ReadingStatsSessionEntity>
+): List<ReadingStatsSessionEntity> {
+    val known = existing.mapTo(HashSet()) { Triple(it.mangaId, it.chapterId, it.recordedAt) }
+    return backup.filter { known.add(Triple(it.mangaId, it.chapterId, it.recordedAt)) }.map { it.copy(id = 0) }
+}
+
 object ReadingStatsManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var db: AppDatabase? = null

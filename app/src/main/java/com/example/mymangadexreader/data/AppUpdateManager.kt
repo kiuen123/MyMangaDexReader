@@ -8,10 +8,19 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.mymangadexreader.BuildConfig
 import com.google.gson.JsonParser
+import java.io.Serializable
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -30,7 +39,7 @@ data class AppReleaseInfo(
     val apkFileName: String,
     val apkSizeBytes: Long,
     val htmlUrl: String
-)
+) : Serializable
 
 sealed interface AppUpdateCheckResult {
     data class UpdateAvailable(val release: AppReleaseInfo) : AppUpdateCheckResult
@@ -49,11 +58,54 @@ sealed interface ApkDownloadState {
     data class Error(val message: String) : ApkDownloadState
 }
 
+/** Owns the APK download so it outlives the update dialog, which the app lock and rotation remove from the screen. */
+internal class ApkDownloader(private val scope: CoroutineScope) {
+    data class Current(val tagName: String, val state: ApkDownloadState, val openInstaller: Boolean = false)
+
+    private val _current = MutableStateFlow<Current?>(null)
+    val current: StateFlow<Current?> = _current.asStateFlow()
+    private var job: Job? = null
+
+    /** True while a file in the update folder is being written or waits to be installed. */
+    val ownsFiles: Boolean
+        get() = _current.value?.state.let { it is ApkDownloadState.Downloading || it is ApkDownloadState.Downloaded }
+
+    @Synchronized
+    fun start(tagName: String, download: suspend (onState: (ApkDownloadState) -> Unit) -> ApkDownloadState) {
+        job?.cancel()
+        _current.value = Current(tagName, ApkDownloadState.Downloading(progress = null, bytesDownloaded = 0L, totalBytes = 0L))
+        job = scope.launch {
+            val self = coroutineContext.job
+            val result = download { state -> publish(self, Current(tagName, state)) }
+            publish(self, Current(tagName, result, openInstaller = result is ApkDownloadState.Downloaded))
+        }
+    }
+
+    @Synchronized
+    fun cancel() {
+        job?.cancel()
+        _current.value = null
+    }
+
+    /** Shares the lock with [cancel] and [start]: a cancelled download can never overwrite what came after it. */
+    @Synchronized
+    private fun publish(from: Job, value: Current) {
+        if (from.isActive) _current.value = value
+    }
+
+    /** The installer opens by itself only once per download. */
+    @Synchronized
+    fun installerOpened() {
+        _current.value = _current.value?.copy(openInstaller = false)
+    }
+}
+
 /**
  * Checks GitHub Releases for newer APK builds, downloads them into app cache,
  * and launches the Android package installer via FileProvider.
  */
 object AppUpdateManager {
+    internal val apkDownloader = ApkDownloader(CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     const val GITHUB_LATEST_RELEASE_URL =
         "https://api.github.com/repos/kiuen123/MyMangaDexReader/releases/latest"
@@ -437,7 +489,8 @@ object AppUpdateManager {
         updatesDir.mkdirs()
 
         val safeName = release.apkFileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val tempFile = File(updatesDir, "$safeName.tmp")
+        // Unique name: a cancelled download may still be running and deletes its own file when it ends.
+        val tempFile = File.createTempFile(safeName, ".tmp", updatesDir)
         val targetFile = File(updatesDir, safeName)
 
         try {
@@ -485,6 +538,8 @@ object AppUpdateManager {
                 }
             }
 
+            // A cancel during the last read is noticed only here, before touching a file a newer download may own.
+            currentCoroutineContext().ensureActive()
             if (targetFile.exists()) targetFile.delete()
             if (!tempFile.renameTo(targetFile)) {
                 tempFile.copyTo(targetFile, overwrite = true)
@@ -506,6 +561,7 @@ object AppUpdateManager {
     }
 
     fun cleanupOldApks(context: Context) {
+        if (apkDownloader.ownsFiles) return
         runCatching {
             val updatesDir = File(context.cacheDir, APK_UPDATES_DIR)
             cleanupDir(updatesDir)

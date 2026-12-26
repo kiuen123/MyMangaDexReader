@@ -220,6 +220,14 @@ fun SecretUnlockDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                if (!SecretAuthManager.isSecureStorageAvailable) {
+                    Text(
+                        text = "Thiết bị không mở được kho mã hóa. Đăng nhập, lịch sử và cài đặt riêng tư mới sẽ mất khi đóng ứng dụng.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
                 if (mode == SecretAuthDialogMode.CHANGE_PASSWORD) {
                     OutlinedTextField(
                         value = currentPassword,

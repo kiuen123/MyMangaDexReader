@@ -70,6 +70,7 @@ import com.example.mymangadexreader.data.LanguageOption
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
 import com.example.mymangadexreader.ui.components.ReportDialog
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
+import com.example.mymangadexreader.ui.reader.rememberGalleryPermission
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -95,6 +96,7 @@ fun MangaDetailScreen(
     var showListDialog by remember { mutableStateOf(false) }
     var showRatingDialog by remember { mutableStateOf(false) }
     var showCoverGallery by remember { mutableStateOf(false) }
+    val withGalleryPermission = rememberGalleryPermission()
     var showReportDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -143,16 +145,18 @@ fun MangaDetailScreen(
             covers = uiState.covers,
             isLoading = uiState.isCoversLoading,
             onSaveCover = { url, volLabel ->
-                scope.launch {
-                    val res = PageImageActionsHelper.savePageToGallery(
-                        context = context,
-                        imageUrl = url,
-                        chapterTitle = "cover_${volLabel}",
-                        pageNumber = 1
-                    )
-                    snackbarHostState.showSnackbar(
-                        if (res.isSuccess) "Đã lưu ảnh bìa vào thư viện" else "Lưu thất bại"
-                    )
+                withGalleryPermission {
+                    scope.launch {
+                        val res = PageImageActionsHelper.savePageToGallery(
+                            context = context,
+                            imageUrl = url,
+                            chapterTitle = "cover_${volLabel}",
+                            pageNumber = 1
+                        )
+                        snackbarHostState.showSnackbar(
+                            if (res.isSuccess) "Đã lưu ảnh bìa vào thư viện" else "Lưu thất bại"
+                        )
+                    }
                 }
             },
             onShareCover = { url ->

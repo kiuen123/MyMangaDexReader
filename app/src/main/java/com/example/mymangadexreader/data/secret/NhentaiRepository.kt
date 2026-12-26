@@ -85,7 +85,7 @@ object NhentaiRepository {
         }
         val refreshToken = SecretAuthManager.getNhentaiRefreshToken() ?: return@withLock null
         return@withLock try {
-            val resp = api.refreshToken(NhentaiRefreshRequest(refreshToken))
+            val resp = NhentaiNetworkClient.refreshApiService.refreshToken(NhentaiRefreshRequest(refreshToken))
             if (resp.isSuccessful) {
                 val body = resp.body()
                 val newAccess = body?.accessToken ?: body?.token

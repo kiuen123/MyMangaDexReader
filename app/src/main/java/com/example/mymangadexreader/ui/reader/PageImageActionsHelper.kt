@@ -1,13 +1,25 @@
 package com.example.mymangadexreader.ui.reader
 
+import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.ImageLoader
 import coil.imageLoader
@@ -16,6 +28,38 @@ import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/** Android 10 and later let an app add its own images to the gallery without any permission. */
+internal fun needsStoragePermission(sdk: Int): Boolean = sdk <= Build.VERSION_CODES.P
+
+/** Returns a function that runs a save-to-gallery action, first asking for storage access where Android needs it. */
+@Composable
+fun rememberGalleryPermission(): (action: () -> Unit) -> Unit {
+    val context = LocalContext.current
+    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val action = pendingAction
+        pendingAction = null
+        when {
+            !granted ->
+                Toast.makeText(context, "Cần quyền bộ nhớ để lưu ảnh vào thư viện", Toast.LENGTH_LONG).show()
+            action != null -> action()
+            // The screen was recreated (for example rotated) while the system asked.
+            else -> Toast.makeText(context, "Đã cấp quyền, hãy bấm lưu ảnh lần nữa", Toast.LENGTH_LONG).show()
+        }
+    }
+    return { action ->
+        val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
+        if (!needsStoragePermission(Build.VERSION.SDK_INT) ||
+            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        ) {
+            action()
+        } else {
+            pendingAction = action
+            launcher.launch(permission)
+        }
+    }
+}
 
 object PageImageActionsHelper {
 
