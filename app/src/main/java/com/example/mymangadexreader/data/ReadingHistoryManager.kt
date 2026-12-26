@@ -20,6 +20,9 @@ import java.util.concurrent.ConcurrentHashMap
 object ReadingHistoryManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Progress of an entry must not reach the database before the entry itself. */
+    private val historyWrites = OrderedWrites(scope)
     private var db: AppDatabase? = null
 
     private val _entries = MutableStateFlow<List<ReadingHistoryEntry>>(emptyList())
@@ -109,10 +112,25 @@ object ReadingHistoryManager {
         _entries.value = current
 
         db?.let { database ->
-            scope.launch {
+            historyWrites.submit {
                 database.readingHistoryDao().upsert(ReadingHistoryEntity.fromModel(entry))
             }
         }
+    }
+
+    /** Trình đọc tự chuyển chương: mục lịch sử của truyện (nếu có) đi theo để "Tiếp tục đọc" mở đúng chương. */
+    fun moveToChapter(mangaId: String, chapterId: String, chapterTitle: String) {
+        val entry = _entries.value.firstOrNull { it.mangaId == mangaId } ?: return
+        if (entry.chapterId == chapterId) return
+        saveEntry(
+            entry.copy(
+                chapterId = chapterId,
+                chapterTitle = chapterTitle,
+                currentPage = getSavedPage(chapterId),
+                totalPages = 0,
+                lastReadAt = System.currentTimeMillis()
+            )
+        )
     }
 
     /** Cập nhật tiến trình đọc */
@@ -131,7 +149,7 @@ object ReadingHistoryManager {
             _entries.value = current
         }
         db?.let { database ->
-            scope.launch {
+            historyWrites.submit {
                 database.chapterPageProgressDao().upsert(
                     ChapterPageProgressEntity(chapterId = chapterId, currentPage = currentPage, updatedAt = now)
                 )
@@ -148,7 +166,7 @@ object ReadingHistoryManager {
     fun deleteEntry(mangaId: String) {
         _entries.value = _entries.value.filterNot { it.mangaId == mangaId }
         db?.let { database ->
-            scope.launch { database.readingHistoryDao().deleteByMangaId(mangaId) }
+            historyWrites.submit { database.readingHistoryDao().deleteByMangaId(mangaId) }
         }
     }
 

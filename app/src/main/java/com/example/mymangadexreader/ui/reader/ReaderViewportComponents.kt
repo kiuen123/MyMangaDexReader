@@ -48,6 +48,7 @@ import coil.request.ImageRequest
 import com.example.mymangadexreader.ui.viewmodel.ReadingDirection
 import com.example.mymangadexreader.ui.viewmodel.ReadingMode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlin.math.absoluteValue
 
@@ -295,13 +296,13 @@ internal fun pageOfScroll(
     firstVisible: Int,
     pageCount: Int,
     lastPageLoaded: Boolean,
-    scrolledForward: Boolean,
+    scrolled: Boolean,
     lastPageBottom: Int?,
     viewportEnd: Int,
     resumedAtEnd: Boolean = false
 ): Int? {
     if (resumedAtEnd) return pageCount - 1
-    val finished = lastPageLoaded && scrolledForward && lastPageBottom != null && lastPageBottom <= viewportEnd
+    val finished = lastPageLoaded && scrolled && lastPageBottom != null && lastPageBottom <= viewportEnd
     return if (finished) pageCount - 1 else firstVisible.takeIf { it < pageCount }
 }
 
@@ -347,7 +348,9 @@ fun ScrollReadingMode(
     )
 
     var lastPageLoaded by remember(pages) { mutableStateOf(false) }
-    val latestPage by rememberUpdatedState(currentPage)
+    val resumedAtEnd = remember(pages) { currentPage == pages.lastIndex }
+    // Not lastScrolledForward: Compose resets that when a swipe at the very end cannot scroll any further.
+    var scrolled by remember(pages) { mutableStateOf(false) }
     val reportedPage by remember(pages) {
         derivedStateOf {
             val layout = listState.layoutInfo
@@ -355,14 +358,18 @@ fun ScrollReadingMode(
                 firstVisible = listState.firstVisibleItemIndex,
                 pageCount = pages.size,
                 lastPageLoaded = lastPageLoaded,
-                scrolledForward = listState.lastScrolledForward,
+                scrolled = scrolled,
                 lastPageBottom = layout.visibleItemsInfo.lastOrNull { it.index == pages.lastIndex }
                     ?.let { it.offset + it.size },
                 viewportEnd = layout.viewportEndOffset,
-                resumedAtEnd = latestPage == pages.lastIndex &&
-                    !listState.lastScrolledForward && !listState.lastScrolledBackward
+                resumedAtEnd = resumedAtEnd && !scrolled
             )
         }
+    }
+
+    LaunchedEffect(pages) {
+        snapshotFlow { listState.isScrollInProgress }.first { it }
+        scrolled = true
     }
 
     LaunchedEffect(reportedPage) {
@@ -376,7 +383,10 @@ fun ScrollReadingMode(
             firstVisible = listState.firstVisibleItemIndex,
             firstVisibleOffset = listState.firstVisibleItemScrollOffset,
             pageCount = pages.size
-        )?.let { listState.scrollToItem(it) }
+        )?.let {
+            scrolled = true
+            listState.scrollToItem(it)
+        }
     }
 
     LaunchedEffect(autoScrollEnabled, autoScrollSpeed) {
@@ -715,6 +725,8 @@ private fun NextChapterCard(
     }
 }
 
+private const val LOADING_PAGE_ASPECT_RATIO = 0.7f
+
 @Composable
 fun PageImage(
     url: String,
@@ -754,7 +766,13 @@ fun PageImage(
     }
 
     Box(
-        modifier = (if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+        modifier = when {
+            fillHeight -> Modifier.fillMaxSize()
+            // Without a page-sized placeholder the whole chapter fits on the screen until its images arrive, and
+            // the list falls back to page 1 instead of the saved page.
+            isLoading -> Modifier.fillMaxWidth().aspectRatio(LOADING_PAGE_ASPECT_RATIO)
+            else -> Modifier.fillMaxWidth()
+        }
             .clipToBounds()
             .onSizeChanged { containerSize = it }
             .pointerInput(Unit) {

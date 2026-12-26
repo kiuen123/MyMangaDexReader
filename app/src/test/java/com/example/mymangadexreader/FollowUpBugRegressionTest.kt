@@ -4,6 +4,8 @@ import com.example.mymangadexreader.data.ApkDownloadState
 import com.example.mymangadexreader.data.ApkDownloader
 import com.example.mymangadexreader.data.ChapterNavigationManager
 import com.example.mymangadexreader.data.ChapterNavigationManager.ChapterInfo
+import com.example.mymangadexreader.data.ReadingHistoryEntry
+import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.UpdateNotificationManager
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.repository.Result
@@ -102,6 +104,44 @@ class FollowUpBugRegressionTest {
 
         assertNull(ChapterNavigationManager.nextChapter)
         assertNull(ChapterNavigationManager.prevChapter)
+    }
+
+    // ───── Reading history ─────
+
+    @Test
+    fun `going to the next chapter moves the history entry along`() {
+        val first = ReadingHistoryEntry(
+            mangaId = "hist-A", mangaTitle = "Manga A", coverUrl = "cover", chapterId = "hist-a51",
+            chapterTitle = "Ch.51", currentPage = 2, totalPages = 3, lastReadAt = 1L
+        )
+        ReadingHistoryManager.saveEntry(first)
+        ReadingHistoryManager.saveEntry(first.copy(mangaId = "hist-B", chapterId = "hist-b1"))
+
+        ReadingHistoryManager.moveToChapter("hist-A", "hist-a52", "Ch.52")
+        ReadingHistoryManager.updateProgress("hist-a52", currentPage = 1, totalPages = 4)
+
+        val entries = ReadingHistoryManager.entriesFlow.value.filter { it.mangaId.startsWith("hist-") }
+        val moved = entries.single { it.mangaId == "hist-A" }
+        assertEquals("newest first", "hist-A", entries.first().mangaId)
+        assertEquals(listOf("hist-a52", "Ch.52", "cover"), listOf(moved.chapterId, moved.chapterTitle, moved.coverUrl))
+        assertEquals(listOf(1, 4), listOf(moved.currentPage, moved.totalPages))
+        assertTrue(moved.lastReadAt > 1L)
+        assertEquals("hist-b1", entries.single { it.mangaId == "hist-B" }.chapterId)
+    }
+
+    @Test
+    fun `opening the chapter that history already points at changes nothing`() {
+        val entry = ReadingHistoryEntry(
+            mangaId = "hist-C", chapterId = "hist-c1", chapterTitle = "Ch.1", currentPage = 2, totalPages = 3, lastReadAt = 1L
+        )
+        ReadingHistoryManager.saveEntry(entry)
+
+        ReadingHistoryManager.moveToChapter("hist-C", "hist-c1", "Ch.1")
+        ReadingHistoryManager.moveToChapter("hist-unknown", "hist-u1", "Ch.1")
+
+        val entries = ReadingHistoryManager.entriesFlow.value
+        assertEquals(entry, entries.single { it.mangaId == "hist-C" })
+        assertTrue(entries.none { it.mangaId == "hist-unknown" })
     }
 
     // ───── Reading time ─────

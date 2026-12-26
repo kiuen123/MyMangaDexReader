@@ -149,10 +149,10 @@ class MediumBugRegressionTest {
     }
 
     private fun scrollPage(
-        first: Int = 8, loaded: Boolean = true, forward: Boolean = true, bottom: Int? = 1000
+        first: Int = 8, loaded: Boolean = true, scrolled: Boolean = true, bottom: Int? = 1000
     ) = pageOfScroll(
         firstVisible = first, pageCount = 10, lastPageLoaded = loaded,
-        scrolledForward = forward, lastPageBottom = bottom, viewportEnd = 1000
+        scrolled = scrolled, lastPageBottom = bottom, viewportEnd = 1000
     )
 
     @Test
@@ -166,7 +166,7 @@ class MediumBugRegressionTest {
         assertEquals(8, scrollPage(bottom = null))
         // Pages that are still loading are tiny, so all of them can be on screen at once.
         assertEquals(0, scrollPage(first = 0, loaded = false))
-        assertEquals(0, scrollPage(first = 0, forward = false))
+        assertEquals(0, scrollPage(first = 0, scrolled = false))
         assertNull(scrollPage(first = 10, bottom = null))
     }
 
@@ -176,7 +176,7 @@ class MediumBugRegressionTest {
         assertEquals(
             9,
             pageOfScroll(
-                firstVisible = 8, pageCount = 10, lastPageLoaded = false, scrolledForward = false,
+                firstVisible = 8, pageCount = 10, lastPageLoaded = false, scrolled = false,
                 lastPageBottom = null, viewportEnd = 1000, resumedAtEnd = true
             )
         )

@@ -94,6 +94,7 @@ class ReaderViewModel : ViewModel() {
         val next = navigation.nextChapter
         val prev = navigation.prevChapter
         val mangaId = navigation.mangaId
+        if (mangaId != null) ReadingHistoryManager.moveToChapter(mangaId, chapterId, chapterTitle)
         cachedAtHome = null
         preloadedNextForChapterId = null
 
