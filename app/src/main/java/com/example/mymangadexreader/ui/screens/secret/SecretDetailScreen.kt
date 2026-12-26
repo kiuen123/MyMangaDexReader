@@ -825,7 +825,7 @@ private fun CommentsBottomSheet(
                                         if (isMine) {
                                             IconButton(
                                                 onClick = { onDeleteComment(comment.id) },
-                                                modifier = Modifier.size(28.dp)
+                                                modifier = Modifier.size(48.dp)
                                             ) {
                                                 Icon(
                                                     Icons.Default.Delete,
@@ -837,7 +837,7 @@ private fun CommentsBottomSheet(
                                         } else if (isLoggedIn) {
                                             IconButton(
                                                 onClick = { flaggingCommentId = comment.id },
-                                                modifier = Modifier.size(28.dp)
+                                                modifier = Modifier.size(48.dp)
                                             ) {
                                                 Icon(
                                                     Icons.Default.Flag,
@@ -962,10 +962,10 @@ private fun SuggestionsDialog(
                                 }
                                 if (isLoggedIn) {
                                     Row {
-                                        IconButton(onClick = { onVote(s.id, 1) }, modifier = Modifier.size(32.dp)) {
+                                        IconButton(onClick = { onVote(s.id, 1) }, modifier = Modifier.size(48.dp)) {
                                             Icon(Icons.Default.ThumbUp, contentDescription = "Ủng hộ", modifier = Modifier.size(16.dp))
                                         }
-                                        IconButton(onClick = { onVote(s.id, -1) }, modifier = Modifier.size(32.dp)) {
+                                        IconButton(onClick = { onVote(s.id, -1) }, modifier = Modifier.size(48.dp)) {
                                             Icon(Icons.Default.ThumbDown, contentDescription = "Phản đối", modifier = Modifier.size(16.dp))
                                         }
                                     }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mymangadexreader.data.secret.NhentaiErrorKind
 import com.example.mymangadexreader.data.secret.NhentaiGalleryDto
+import com.example.mymangadexreader.data.secret.NhentaiGalleryListResponse
 import com.example.mymangadexreader.data.secret.NhentaiLanguageFilter
 import com.example.mymangadexreader.data.secret.NhentaiRepository
 import com.example.mymangadexreader.data.secret.NhentaiResult
@@ -11,7 +12,9 @@ import com.example.mymangadexreader.data.secret.NhentaiSortOption
 import com.example.mymangadexreader.data.secret.SavedSecretFilters
 import com.example.mymangadexreader.data.secret.SecretAuthManager
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,7 +54,52 @@ data class SecretHomeUiState(
         get() = searchQuery.trim().removePrefix("#").toLongOrNull()?.takeIf { it > 0L }
 }
 
-class SecretHomeViewModel : ViewModel() {
+/** Everything that decides which galleries are listed. */
+private data class GalleryCriteria(val searchQuery: String, val filters: SavedSecretFilters)
+
+private fun SecretHomeUiState.criteria() = GalleryCriteria(
+    searchQuery = searchQuery,
+    filters = SavedSecretFilters(
+        sortOption = sortOption,
+        languageFilter = languageFilter,
+        includedTags = includedTags,
+        excludedTags = excludedTags,
+        includedArtists = includedArtists,
+        excludedArtists = excludedArtists
+    )
+)
+
+private suspend fun fetchGalleries(s: SecretHomeUiState, page: Int): NhentaiResult<NhentaiGalleryListResponse> {
+    val hasQueryOrTags = s.searchQuery.isNotBlank() ||
+        s.includedTags.isNotEmpty() ||
+        s.excludedTags.isNotEmpty() ||
+        s.includedArtists.isNotEmpty() ||
+        s.excludedArtists.isNotEmpty()
+
+    return if (hasQueryOrTags) {
+        NhentaiRepository.searchGalleries(
+            query = s.searchQuery,
+            sort = s.sortOption,
+            page = page,
+            languageFilter = s.languageFilter,
+            includedTags = s.includedTags,
+            excludedTags = s.excludedTags,
+            includedArtists = s.includedArtists,
+            excludedArtists = s.excludedArtists
+        )
+    } else {
+        NhentaiRepository.getGalleries(
+            page = page,
+            languageFilter = s.languageFilter,
+            sort = s.sortOption
+        )
+    }
+}
+
+class SecretHomeViewModel(
+    private val fetch: suspend (SecretHomeUiState, Int) -> NhentaiResult<NhentaiGalleryListResponse> = ::fetchGalleries,
+    private val syncCdn: suspend () -> Unit = { NhentaiRepository.syncCdnConfig() }
+) : ViewModel() {
 
     private val initialSavedFilters = SecretAuthManager.loadSavedFilters()
     private val _uiState = MutableStateFlow(
@@ -72,9 +120,12 @@ class SecretHomeViewModel : ViewModel() {
     private var loadJob: Job? = null
     private var filterRefreshJob: Job? = null
 
+    /** Criteria of the galleries in the current state; null before the first load. */
+    private var loadedCriteria: GalleryCriteria? = null
+
     init {
         viewModelScope.launch {
-            NhentaiRepository.syncCdnConfig()
+            syncCdn()
         }
         refresh()
 
@@ -113,6 +164,7 @@ class SecretHomeViewModel : ViewModel() {
         loadJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 isLoading = true,
+                isLoadingMore = false,
                 error = null,
                 isCloudflareBlocked = false
             )
@@ -269,42 +321,27 @@ class SecretHomeViewModel : ViewModel() {
     fun loadMore() {
         val state = _uiState.value
         if (state.isLoading || state.isLoadingMore || !state.hasMore) return
+        // New criteria are about to be loaded from page 1.
+        if (state.criteria() != loadedCriteria) return
         _uiState.value = state.copy(isLoadingMore = true)
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             fetchPage(page = state.currentPage + 1, reset = false)
         }
     }
 
     private suspend fun fetchPage(page: Int, reset: Boolean) {
         val s = _uiState.value
-        val hasQueryOrTags = s.searchQuery.isNotBlank() ||
-            s.includedTags.isNotEmpty() ||
-            s.excludedTags.isNotEmpty() ||
-            s.includedArtists.isNotEmpty() ||
-            s.excludedArtists.isNotEmpty()
-
-        val result = if (hasQueryOrTags) {
-            NhentaiRepository.searchGalleries(
-                query = s.searchQuery,
-                sort = s.sortOption,
-                page = page,
-                languageFilter = s.languageFilter,
-                includedTags = s.includedTags,
-                excludedTags = s.excludedTags,
-                includedArtists = s.includedArtists,
-                excludedArtists = s.excludedArtists
-            )
-        } else {
-            NhentaiRepository.getGalleries(
-                page = page,
-                languageFilter = s.languageFilter,
-                sort = s.sortOption
-            )
-        }
+        val criteria = s.criteria()
+        val result = fetch(s, page)
+        // The repository may turn a cancellation into an error result.
+        currentCoroutineContext().ensureActive()
+        // The criteria changed meanwhile: a refresh is already scheduled and resets the loading flags.
+        if (_uiState.value.criteria() != criteria) return
 
         when (result) {
             is NhentaiResult.Success -> {
                 val data = result.data
+                loadedCriteria = criteria
                 @Suppress("USELESS_ELVIS")
                 val safeResult = data.result ?: emptyList()
                 val merged = if (reset) safeResult else (_uiState.value.galleries + safeResult).distinctBy { it.id }
@@ -363,7 +400,11 @@ class SecretHomeViewModel : ViewModel() {
                 }
             }
             is NhentaiResult.Error -> {
+                // Galleries of other criteria must not pose as the ones that failed to load.
+                val outdated = reset && loadedCriteria != criteria
                 _uiState.value = _uiState.value.copy(
+                    galleries = if (outdated) emptyList() else _uiState.value.galleries,
+                    hasMore = !outdated && _uiState.value.hasMore,
                     isLoading = false,
                     isLoadingMore = false,
                     error = result.message,

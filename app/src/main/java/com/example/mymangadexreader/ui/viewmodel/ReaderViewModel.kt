@@ -63,12 +63,17 @@ private inline fun <reified T : Enum<T>> safeEnumValue(name: String, default: T)
 internal fun ReaderUiState.alreadyShows(chapterId: String): Boolean =
     this.chapterId == chapterId && (isLoading || pages.isNotEmpty())
 
+private const val PAGE_URL_LIFETIME_MS = 15 * 60 * 1000L
+
+internal fun pageUrlsExpired(loadedAtMs: Long, nowMs: Long): Boolean = nowMs - loadedAtMs >= PAGE_URL_LIFETIME_MS
+
 class ReaderViewModel : ViewModel() {
 
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
     private var cachedAtHome: AtHomeResponse? = null
+    private var atHomeLoadedAtMs = 0L
     private var completedOfflineChapterId: String? = null
     private var preloadedNextForChapterId: String? = null
     private val readingTimer = ReadingTimer()
@@ -200,6 +205,7 @@ class ReaderViewModel : ViewModel() {
 
     private fun applyLoadedAtHome(chapterId: String, atHome: AtHomeResponse) {
         cachedAtHome = atHome
+        atHomeLoadedAtMs = System.currentTimeMillis()
         val pageUrls = buildPageUrls(atHome, _uiState.value.dataSaver)
         val savedPage = ReadingHistoryManager.getSavedPage(chapterId)
             .coerceIn(0, (pageUrls.size - 1).coerceAtLeast(0))
@@ -211,6 +217,23 @@ class ReaderViewModel : ViewModel() {
         )
         ReadingHistoryManager.updateProgress(chapterId, savedPage, pageUrls.size)
         checkPreloadNextChapter(savedPage, pageUrls.size, chapterId)
+    }
+
+    /** MangaDex image servers are only valid for 15 minutes, so retrying a page after that needs new addresses. */
+    fun refreshExpiredPageUrls() {
+        val chapterId = _uiState.value.chapterId
+        if (cachedAtHome == null || !pageUrlsExpired(atHomeLoadedAtMs, System.currentTimeMillis())) return
+        atHomeLoadedAtMs = System.currentTimeMillis()
+        viewModelScope.launch {
+            val result = MangaRepository.getChapterPages(chapterId)
+            if (_uiState.value.chapterId != chapterId) return@launch
+            if (result is Result.Success) {
+                cachedAtHome = result.data
+                _uiState.value = _uiState.value.copy(pages = buildPageUrls(result.data, _uiState.value.dataSaver))
+            } else {
+                atHomeLoadedAtMs = 0L
+            }
+        }
     }
 
     private fun checkPreloadNextChapter(currentPage: Int, totalPages: Int, chapterId: String) {

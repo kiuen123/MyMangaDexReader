@@ -15,6 +15,7 @@ import com.example.mymangadexreader.data.model.MdListData
 import com.example.mymangadexreader.data.model.ChapterListResponse
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
+import com.example.mymangadexreader.data.repository.withinContentFilter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+
+internal fun chapterIdsUpTo(targetChapterId: String, ascendingChapters: List<ChapterData>): List<String> {
+    val idx = ascendingChapters.indexOfFirst { it.id == targetChapterId }
+    if (idx < 0) return emptyList()
+    val targetNumber = ascendingChapters[idx].attributes.chapter?.toFloatOrNull()
+    if (targetNumber == null) return listOf(targetChapterId)
+    return ascendingChapters.take(idx + 1)
+        .filter { it.attributes.chapter?.toFloatOrNull() != null }
+        .map { it.id }
+}
 
 const val CHAPTERS_PER_PAGE = 50
 
@@ -183,7 +194,7 @@ class MangaDetailViewModel(
         viewModelScope.launch {
             val result = MangaRepository.getMangaByIds(relEntries.map { it.id })
             if (result is Result.Success) {
-                val items = result.data.data.map { m ->
+                val items = result.data.data.withinContentFilter().map { m ->
                     RelatedMangaItem(
                         relationLabel = relationLabel(relMap[m.id]),
                         manga = m
@@ -441,9 +452,8 @@ class MangaDetailViewModel(
     }
 
     fun markReadUpTo(targetChapterId: String, ascendingChapters: List<ChapterData>) {
-        val idx = ascendingChapters.indexOfFirst { it.id == targetChapterId }
-        if (idx < 0) return
-        val ids = ascendingChapters.take(idx + 1).map { it.id }
+        val ids = chapterIdsUpTo(targetChapterId, ascendingChapters)
+        if (ids.isEmpty()) return
         markChaptersRead(ids)
     }
 

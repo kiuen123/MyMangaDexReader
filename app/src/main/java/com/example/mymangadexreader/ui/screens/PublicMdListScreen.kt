@@ -25,12 +25,38 @@ import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MdListData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
+import com.example.mymangadexreader.data.repository.withinContentFilter
 import kotlinx.coroutines.launch
 
 object MdListLinkParser {
     private val uuidRegex = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
     fun extractListId(input: String): String? = uuidRegex.find(input.trim())?.value
+}
+
+internal data class ListTabState<T>(
+    val items: List<T> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null
+)
+
+/** A failed load must not look like an empty list. */
+internal fun <R, T> listTabState(result: Result<R>, items: (R) -> List<T>): ListTabState<T> = when (result) {
+    is Result.Success -> ListTabState(items = items(result.data))
+    is Result.Error -> ListTabState(error = result.message)
+    is Result.Loading -> ListTabState(isLoading = true)
+}
+
+@Composable
+private fun LoadError(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = message,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(16.dp)
+        )
+        Button(onClick = onRetry) { Text("Thử lại") }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,8 +68,11 @@ fun PublicMdListScreen(
     onBack: () -> Unit
 ) {
     var listData by remember { mutableStateOf<MdListData?>(null) }
-    var mangaList by remember { mutableStateOf<List<MangaData>>(emptyList()) }
-    var feedChapters by remember { mutableStateOf<List<ChapterData>>(emptyList()) }
+    var mangaTab by remember { mutableStateOf(ListTabState<MangaData>(isLoading = true)) }
+    var feedTab by remember { mutableStateOf(ListTabState<ChapterData>(isLoading = true)) }
+    var listReload by remember { mutableIntStateOf(0) }
+    var mangaReload by remember { mutableIntStateOf(0) }
+    var feedReload by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -54,37 +83,35 @@ fun PublicMdListScreen(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(listId) {
-        isLoading = true
-        error = null
         if (TokenManager.isLoggedIn()) {
             val fRes = MangaRepository.getFollowedLists()
             if (fRes is Result.Success) {
                 isFollowed = fRes.data.any { it.id == listId }
             }
         }
+    }
+
+    LaunchedEffect(listId, listReload) {
+        isLoading = true
+        error = null
         when (val listRes = MangaRepository.getPublicMdList(listId)) {
-            is Result.Success -> {
-                val mdList = listRes.data
-                listData = mdList
-                val ids = mdList.getMangaIds()
-                if (ids.isNotEmpty()) {
-                    val mRes = MangaRepository.getMangaByIds(ids)
-                    if (mRes is Result.Success) {
-                        mangaList = mRes.data.data
-                    }
-                }
-                val fRes = MangaRepository.getMdListFeed(listId)
-                if (fRes is Result.Success) {
-                    feedChapters = fRes.data.data
-                }
-                isLoading = false
-            }
-            is Result.Error -> {
-                error = listRes.message
-                isLoading = false
-            }
-            else -> isLoading = false
+            is Result.Success -> listData = listRes.data
+            is Result.Error -> error = listRes.message
+            else -> {}
         }
+        isLoading = false
+    }
+
+    LaunchedEffect(listData, mangaReload) {
+        val ids = listData?.getMangaIds() ?: return@LaunchedEffect
+        mangaTab = ListTabState(isLoading = true)
+        mangaTab = listTabState(MangaRepository.getMangaByIds(ids)) { it.data.withinContentFilter() }
+    }
+
+    LaunchedEffect(listData, feedReload) {
+        val id = listData?.id ?: return@LaunchedEffect
+        feedTab = ListTabState(isLoading = true)
+        feedTab = listTabState(MangaRepository.getMdListFeed(id)) { it.data }
     }
 
     if (showAuthDialog) {
@@ -176,27 +203,33 @@ fun PublicMdListScreen(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("Danh sách truyện (${mangaList.size})") }
+                    text = { Text("Danh sách truyện (${mangaTab.items.size})") }
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Chương mới (${feedChapters.size})") }
+                    text = { Text("Chương mới (${feedTab.items.size})") }
                 )
             }
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     isLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                    error != null -> {
-                        Text(
-                            text = error ?: "Lỗi",
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.align(Alignment.Center).padding(16.dp)
-                        )
-                    }
+                    error != null -> LoadError(
+                        message = error ?: "Lỗi",
+                        onRetry = { listReload++ },
+                        modifier = Modifier.align(Alignment.Center)
+                    )
                     selectedTab == 0 -> {
-                        if (mangaList.isEmpty()) {
+                        if (mangaTab.isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        } else if (mangaTab.error != null) {
+                            LoadError(
+                                message = mangaTab.error ?: "Lỗi",
+                                onRetry = { mangaReload++ },
+                                modifier = Modifier.align(Alignment.Center)
+                            )
+                        } else if (mangaTab.items.isEmpty()) {
                             Text(
                                 "Danh sách trống.",
                                 modifier = Modifier.align(Alignment.Center),
@@ -209,14 +242,22 @@ fun PublicMdListScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(mangaList, key = { it.id }) { manga ->
+                                items(mangaTab.items, key = { it.id }) { manga ->
                                     MangaCard(manga = manga, onClick = { onMangaClick(manga.id) })
                                 }
                             }
                         }
                     }
                     else -> {
-                        if (feedChapters.isEmpty()) {
+                        if (feedTab.isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        } else if (feedTab.error != null) {
+                            LoadError(
+                                message = feedTab.error ?: "Lỗi",
+                                onRetry = { feedReload++ },
+                                modifier = Modifier.align(Alignment.Center)
+                            )
+                        } else if (feedTab.items.isEmpty()) {
                             Text(
                                 "Chưa có chương mới ở ngôn ngữ đã chọn.",
                                 modifier = Modifier.align(Alignment.Center),
@@ -227,7 +268,7 @@ fun PublicMdListScreen(
                                 contentPadding = PaddingValues(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(feedChapters, key = { it.id }) { ch ->
+                                items(feedTab.items, key = { it.id }) { ch ->
                                     val mangaRel = ch.relationships.firstOrNull { it.type == "manga" }
                                     val mangaTitle = mangaRel?.attributes?.getMangaTitle()
                                     Card(

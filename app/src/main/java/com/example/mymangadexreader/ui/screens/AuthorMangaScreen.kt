@@ -19,11 +19,126 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mymangadexreader.data.model.AuthorData
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
+import com.example.mymangadexreader.ui.viewmodel.shouldAutoLoadMore
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+internal data class AuthorMangaUiState(
+    val authorDetail: AuthorData? = null,
+    val mangaList: List<MangaData> = emptyList(),
+    val isLoading: Boolean = true,
+    val isLoadingMore: Boolean = false,
+    val loadMoreFailed: Boolean = false,
+    val error: String? = null,
+    val hasMore: Boolean = false,
+    val offset: Int = 0
+)
+
+internal class AuthorMangaViewModel : ViewModel() {
+    private val _uiState = MutableStateFlow(AuthorMangaUiState())
+    val uiState: StateFlow<AuthorMangaUiState> = _uiState.asStateFlow()
+
+    private var loadedAuthorId: String? = null
+    private var loadJob: Job? = null
+
+    fun ensureLoaded(authorId: String) {
+        if (loadedAuthorId == authorId) return
+        loadedAuthorId = authorId
+        _uiState.value = AuthorMangaUiState(isLoading = true)
+        load(authorId, reset = true)
+        viewModelScope.launch {
+            val authRes = MangaRepository.getAuthor(authorId)
+            if (authRes is Result.Success && loadedAuthorId == authorId) {
+                _uiState.value = _uiState.value.copy(authorDetail = authRes.data)
+            }
+        }
+    }
+
+    fun retry(authorId: String) {
+        if (_uiState.value.authorDetail == null) {
+            viewModelScope.launch {
+                val authRes = MangaRepository.getAuthor(authorId)
+                if (authRes is Result.Success && loadedAuthorId == authorId) {
+                    _uiState.value = _uiState.value.copy(authorDetail = authRes.data)
+                }
+            }
+        }
+        load(authorId, reset = true)
+    }
+
+    fun loadMore(authorId: String) {
+        val state = _uiState.value
+        if (state.isLoading || state.isLoadingMore || !state.hasMore || state.loadMoreFailed) return
+        load(authorId, reset = false)
+    }
+
+    fun retryLoadMore(authorId: String) {
+        val state = _uiState.value
+        if (state.isLoading || state.isLoadingMore || !state.hasMore) return
+        load(authorId, reset = false)
+    }
+
+    private fun load(authorId: String, reset: Boolean) {
+        if (reset) {
+            loadJob?.cancel()
+            _uiState.value = _uiState.value.copy(
+                isLoading = true,
+                isLoadingMore = false,
+                loadMoreFailed = false,
+                error = null,
+                mangaList = emptyList(),
+                offset = 0,
+                hasMore = false
+            )
+        } else {
+            _uiState.value = _uiState.value.copy(
+                isLoadingMore = true,
+                loadMoreFailed = false,
+                error = null
+            )
+        }
+        val currentOffset = if (reset) 0 else _uiState.value.offset
+        loadJob = viewModelScope.launch {
+            when (val res = MangaRepository.getMangaByAuthorOrArtist(authorId, currentOffset)) {
+                is Result.Success -> {
+                    if (loadedAuthorId != authorId) return@launch
+                    val merged = if (reset) res.data.data else (_uiState.value.mangaList + res.data.data).distinctBy { it.id }
+                    val newOffset = currentOffset + res.data.data.size
+                    _uiState.value = _uiState.value.copy(
+                        mangaList = merged,
+                        offset = newOffset,
+                        hasMore = newOffset < res.data.total,
+                        isLoading = false,
+                        isLoadingMore = false,
+                        loadMoreFailed = false,
+                        error = null
+                    )
+                }
+                is Result.Error -> {
+                    if (loadedAuthorId != authorId) return@launch
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        isLoadingMore = false,
+                        loadMoreFailed = !reset,
+                        error = res.message
+                    )
+                }
+                else -> {}
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -34,60 +149,23 @@ fun AuthorMangaScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    var authorDetail by remember { mutableStateOf<AuthorData?>(null) }
-    var mangaList by remember { mutableStateOf<List<MangaData>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var isLoadingMore by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var hasMore by remember { mutableStateOf(false) }
-    var offset by remember { mutableIntStateOf(0) }
+    val viewModel: AuthorMangaViewModel = viewModel(key = authorId)
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val gridState = rememberLazyGridState()
-    val scope = rememberCoroutineScope()
-
-    fun load(reset: Boolean) {
-        scope.launch {
-            if (reset) {
-                isLoading = true
-                error = null
-            } else {
-                isLoadingMore = true
-            }
-            val currentOffset = if (reset) 0 else offset
-            when (val res = MangaRepository.getMangaByAuthorOrArtist(authorId, currentOffset)) {
-                is Result.Success -> {
-                    mangaList = if (reset) res.data.data else (mangaList + res.data.data).distinctBy { it.id }
-                    offset = currentOffset + res.data.data.size
-                    hasMore = offset < res.data.total
-                    isLoading = false
-                    isLoadingMore = false
-                }
-                is Result.Error -> {
-                    error = res.message
-                    isLoading = false
-                    isLoadingMore = false
-                }
-                else -> {}
-            }
-        }
-    }
 
     LaunchedEffect(authorId) {
-        load(reset = true)
-        val authRes = MangaRepository.getAuthor(authorId)
-        if (authRes is Result.Success) {
-            authorDetail = authRes.data
-        }
+        viewModel.ensureLoaded(authorId)
     }
 
-    val shouldLoadMore by remember(mangaList.size, hasMore, isLoadingMore) {
+    val shouldLoadMore by remember(uiState.mangaList.size, uiState.hasMore, uiState.isLoadingMore, uiState.loadMoreFailed) {
         derivedStateOf {
-            val total = mangaList.size
+            val total = uiState.mangaList.size
             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 4 && hasMore && !isLoadingMore
+            shouldAutoLoadMore(total, lastVisible, uiState.hasMore, uiState.isLoadingMore, uiState.loadMoreFailed)
         }
     }
     LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) load(reset = false)
+        if (shouldLoadMore) viewModel.loadMore(authorId)
     }
 
     Scaffold(
@@ -96,7 +174,7 @@ fun AuthorMangaScreen(
                 title = {
                     Column {
                         Text(
-                            text = authorDetail?.attributes?.name ?: authorName,
+                            text = uiState.authorDetail?.attributes?.name ?: authorName,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -125,20 +203,20 @@ fun AuthorMangaScreen(
                 .padding(paddingValues)
         ) {
             when {
-                isLoading && mangaList.isEmpty() -> {
+                uiState.isLoading && uiState.mangaList.isEmpty() -> {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 }
-                error != null && mangaList.isEmpty() -> {
+                uiState.error != null && uiState.mangaList.isEmpty() -> {
                     Column(
                         modifier = Modifier.align(Alignment.Center).padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(error ?: "Lỗi", color = MaterialTheme.colorScheme.error)
-                        Button(onClick = { load(reset = true) }) { Text("Thử lại") }
+                        Text(uiState.error ?: "Lỗi", color = MaterialTheme.colorScheme.error)
+                        Button(onClick = { viewModel.retry(authorId) }) { Text("Thử lại") }
                     }
                 }
-                mangaList.isEmpty() -> {
+                uiState.mangaList.isEmpty() -> {
                     Text(
                         text = "Không tìm thấy tác phẩm nào.",
                         modifier = Modifier.align(Alignment.Center),
@@ -153,7 +231,7 @@ fun AuthorMangaScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val attrs = authorDetail?.attributes
+                        val attrs = uiState.authorDetail?.attributes
                         val bio = attrs?.getBiographyText()
                         val links = listOfNotNull(
                             attrs?.website?.takeIf { it.isNotBlank() }?.let { "Website" to it },
@@ -202,16 +280,33 @@ fun AuthorMangaScreen(
                             }
                         }
 
-                        items(mangaList, key = { it.id }) { manga ->
+                        items(uiState.mangaList, key = { it.id }) { manga ->
                             MangaCard(manga = manga, onClick = { onMangaClick(manga.id) })
                         }
-                        if (isLoadingMore) {
-                            item {
+                        if (uiState.isLoadingMore) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
                                 Box(
                                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                                }
+                            }
+                        } else if (uiState.loadMoreFailed) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = uiState.error ?: "Không thể tải thêm tác phẩm",
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Button(onClick = { viewModel.retryLoadMore(authorId) }) {
+                                        Text("Thử lại")
+                                    }
                                 }
                             }
                         }

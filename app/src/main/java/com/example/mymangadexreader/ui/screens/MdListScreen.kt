@@ -362,23 +362,24 @@ fun MdListTab(
                                                 manga = manga,
                                                 onClick = { onMangaClick(manga.id) }
                                             )
-                                            Surface(
+                                            IconButton(
                                                 onClick = { viewModel.removeMangaFromSelectedList(manga.id) },
-                                                shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                                                tonalElevation = 2.dp,
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(6.dp)
-                                                    .size(28.dp)
+                                                modifier = Modifier.align(Alignment.TopEnd)
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Close,
-                                                        contentDescription = "Xóa khỏi danh sách",
-                                                        tint = MaterialTheme.colorScheme.error,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                                                    tonalElevation = 2.dp,
+                                                    modifier = Modifier.size(28.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Close,
+                                                            contentDescription = "Xóa khỏi danh sách",
+                                                            tint = MaterialTheme.colorScheme.error,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }

@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.*
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.glance.appwidget.updateAll
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.mymangadexreader.data.AppPreferences
@@ -32,6 +34,7 @@ import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.MangaReaderSettingsManager
 import com.example.mymangadexreader.data.NetworkMonitor
 import com.example.mymangadexreader.data.OfflineCacheManager
+import com.example.mymangadexreader.data.ReadingHistoryEntry
 import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.ReadingStatsManager
 import com.example.mymangadexreader.data.SearchFilterManager
@@ -54,18 +57,26 @@ import com.example.mymangadexreader.widget.UpdatesWidget
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 
+/** Survives a rotation but not the end of the process, so a restarted app is always locked again. */
+internal class AppSessionViewModel : ViewModel() {
+    var unlocked = false
+    val availableAppUpdate = mutableStateOf<AppReleaseInfo?>(null)
+    var hasCheckedAppUpdate = false
+}
+
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
+    private val session: AppSessionViewModel by viewModels()
     private var isUnlockedState = mutableStateOf(true)
     private var promptUnlockOnResume = false
     private var pendingListIdState = mutableStateOf<String?>(null)
-    private var availableAppUpdateState = mutableStateOf<AppReleaseInfo?>(null)
-    private var hasCheckedAppUpdate = false
+    private var pendingChapterState = mutableStateOf<ReadingHistoryEntry?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handleIncomingIntent(intent)
+        // A rotated activity still holds the intent it already handled.
+        if (savedInstanceState == null) handleIncomingIntent(intent)
         TokenManager.init(applicationContext)
         AppPreferences.init(applicationContext)
         LanguagePreference.init()
@@ -89,9 +100,11 @@ class MainActivity : FragmentActivity() {
         )
         AppUpdateManager.cleanupOldApks(applicationContext)
 
-        if (AppPreferences.appLockEnabled) {
+        if (AppPreferences.appLockEnabled && !session.unlocked) {
             isUnlockedState.value = false
             promptBiometricUnlock()
+        } else {
+            session.unlocked = true
         }
 
         if (TokenManager.hasSavedCredentials() && !TokenManager.isLoggedIn()) {
@@ -109,14 +122,14 @@ class MainActivity : FragmentActivity() {
             val hideInRecents by AppPreferences.hideInRecentsFlow.collectAsStateWithLifecycle()
             val isSecretUnlocked by SecretModeManager.isUnlockedFlow.collectAsStateWithLifecycle()
             val isUnlocked by isUnlockedState
-            val availableUpdate by availableAppUpdateState
+            val availableUpdate by session.availableAppUpdate
 
             LaunchedEffect(isUnlocked) {
-                if (isUnlocked && AppPreferences.autoCheckAppUpdate && !hasCheckedAppUpdate) {
-                    hasCheckedAppUpdate = true
+                if (isUnlocked && AppPreferences.autoCheckAppUpdate && !session.hasCheckedAppUpdate) {
+                    session.hasCheckedAppUpdate = true
                     val result = AppUpdateManager.checkForUpdate(forceManual = false)
                     if (result is AppUpdateCheckResult.UpdateAvailable) {
-                        availableAppUpdateState.value = result.release
+                        session.availableAppUpdate.value = result.release
                     }
                 }
             }
@@ -142,14 +155,16 @@ class MainActivity : FragmentActivity() {
                         appStateHolder.SaveableStateProvider("app") {
                             AppNavGraph(
                                 pendingListId = pendingListId,
-                                onConsumePendingListId = { pendingListIdState.value = null }
+                                onConsumePendingListId = { pendingListIdState.value = null },
+                                pendingChapter = pendingChapterState.value,
+                                onConsumePendingChapter = { pendingChapterState.value = null }
                             )
                         }
                         availableUpdate?.let { release ->
                             AppUpdateDialog(
                                 release = release,
                                 showSkipButton = true,
-                                onDismiss = { availableAppUpdateState.value = null }
+                                onDismiss = { session.availableAppUpdate.value = null }
                             )
                         }
                     } else {
@@ -195,7 +210,9 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        val data = intent?.data?.toString() ?: return
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        chapterToOpen(intent::getStringExtra)?.let { pendingChapterState.value = it }
+        val data = intent.data?.toString() ?: return
         val listId = MdListLinkParser.extractListId(data)
         if (listId != null) {
             pendingListIdState.value = listId
@@ -214,6 +231,7 @@ class MainActivity : FragmentActivity() {
         super.onStop()
         if (shouldLockOnStop(AppPreferences.appLockEnabled, isUnlockedState.value, isChangingConfigurations)) {
             isUnlockedState.value = false
+            session.unlocked = false
             promptUnlockOnResume = true
         }
         if (SecretModeManager.isUnlocked &&
@@ -238,11 +256,16 @@ class MainActivity : FragmentActivity() {
         super.onDestroy()
     }
 
+    private fun unlock() {
+        session.unlocked = true
+        isUnlockedState.value = true
+    }
+
     private fun promptBiometricUnlock() {
         val authenticators = appLockAuthenticators(Build.VERSION.SDK_INT)
         val manager = BiometricManager.from(this)
         if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-            isUnlockedState.value = true
+            unlock()
             return
         }
 
@@ -252,7 +275,7 @@ class MainActivity : FragmentActivity() {
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    isUnlockedState.value = true
+                    unlock()
                 }
             }
         )
@@ -263,6 +286,16 @@ class MainActivity : FragmentActivity() {
             .build()
         prompt.authenticate(info)
     }
+}
+
+/** The chapter the "continue reading" widget asks for, or null for any other launch. */
+internal fun chapterToOpen(extra: (String) -> String?): ReadingHistoryEntry? {
+    val chapterId = extra("open_chapter_id")?.takeIf { it.isNotBlank() } ?: return null
+    return ReadingHistoryEntry(
+        mangaId = extra("open_manga_id").orEmpty(),
+        chapterId = chapterId,
+        chapterTitle = extra("open_chapter_title")?.takeIf { it.isNotBlank() } ?: "Chương"
+    )
 }
 
 internal fun shouldLockOnStop(lockEnabled: Boolean, unlocked: Boolean, changingConfigurations: Boolean): Boolean =

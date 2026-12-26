@@ -36,6 +36,15 @@ internal fun sessionsToRestore(
     return backup.filter { known.add(Triple(it.mangaId, it.chapterId, it.recordedAt)) }.map { it.copy(id = 0) }
 }
 
+/** Sessions started from history or downloads carry no genres: they are taken from the cached manga when known. */
+internal suspend fun ReadingStatsSessionEntity.withCachedTags(
+    tags: List<String>,
+    cachedTags: suspend (mangaId: String) -> List<String>
+): ReadingStatsSessionEntity {
+    if (tags.isNotEmpty() || mangaId.isBlank()) return this
+    return copy(tagsJson = Gson().toJson(cachedTags(mangaId).distinct()))
+}
+
 object ReadingStatsManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var db: AppDatabase? = null
@@ -78,7 +87,12 @@ object ReadingStatsManager {
         )
         _sessions.value = listOf(entity) + _sessions.value
         db?.let { database ->
-            scope.launch { database.readingStatsDao().insert(entity) }
+            scope.launch {
+                val tagged = entity.withCachedTags(tags) { id ->
+                    OfflineCacheManager.getCachedMangaDetail(id)?.data?.genreNames().orEmpty()
+                }
+                database.readingStatsDao().insert(tagged)
+            }
         }
     }
 

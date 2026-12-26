@@ -29,6 +29,8 @@ import com.example.mymangadexreader.data.DownloadQueueItem
 import com.example.mymangadexreader.data.DownloadStatus
 import com.example.mymangadexreader.data.DownloadedChapterInfo
 import com.example.mymangadexreader.data.worker.ChapterDownloadWorker
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -47,6 +49,8 @@ fun DownloadsScreen(
         downloadedList.sumOf { it.totalBytes }
     }
     var showClearAllDialog by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var openJob by remember { mutableStateOf<Job?>(null) }
 
     if (showClearAllDialog) {
         AlertDialog(
@@ -195,7 +199,14 @@ fun DownloadsScreen(
                     items(downloadedList, key = { it.chapterId }) { item ->
                         DownloadedChapterCard(
                             info = item,
-                            onOpen = { onChapterClick(item.chapterId, item.chapterTitle) },
+                            onOpen = {
+                                if (openJob?.isActive != true) {
+                                    openJob = scope.launch {
+                                        DownloadManager.prepareToRead(item)
+                                        onChapterClick(item.chapterId, item.chapterTitle)
+                                    }
+                                }
+                            },
                             onDelete = { DownloadManager.deleteChapter(item.chapterId) }
                         )
                     }

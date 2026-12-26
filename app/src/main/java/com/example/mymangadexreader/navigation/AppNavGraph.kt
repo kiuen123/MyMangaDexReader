@@ -5,12 +5,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.mymangadexreader.data.ReadingHistoryEntry
+import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.data.worker.ChapterUpdateWorker
 import com.example.mymangadexreader.ui.screens.AuthorMangaScreen
@@ -28,6 +31,7 @@ import com.example.mymangadexreader.ui.screens.secret.SecretDetailScreen
 import com.example.mymangadexreader.ui.screens.secret.SecretMainScreen
 import com.example.mymangadexreader.ui.screens.secret.SecretReaderScreen
 import com.example.mymangadexreader.ui.screens.secret.SecretTaggedScreen
+import com.example.mymangadexreader.ui.viewmodel.RecentlyReadViewModel
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
@@ -81,7 +85,10 @@ object Routes {
 @Composable
 fun AppNavGraph(
     pendingListId: String? = null,
-    onConsumePendingListId: () -> Unit = {}
+    onConsumePendingListId: () -> Unit = {},
+    pendingChapter: ReadingHistoryEntry? = null,
+    onConsumePendingChapter: () -> Unit = {},
+    recentlyRead: RecentlyReadViewModel = viewModel()
 ) {
     val navController = rememberNavController()
     val isSecretUnlocked by SecretModeManager.isUnlockedFlow.collectAsStateWithLifecycle()
@@ -96,6 +103,19 @@ fun AppNavGraph(
         if (!pendingListId.isNullOrBlank()) {
             navController.navigate(Routes.publicMdList(pendingListId))
             onConsumePendingListId()
+        }
+    }
+
+    LaunchedEffect(pendingChapter) {
+        if (pendingChapter != null) {
+            val known = ReadingHistoryManager.entriesFlow.value.firstOrNull { it.mangaId == pendingChapter.mangaId }
+            val entry = pendingChapter.copy(mangaTitle = known?.mangaTitle.orEmpty(), coverUrl = known?.coverUrl)
+            recentlyRead.continueReading(entry) { chapterId, chapterTitle ->
+                navController.navigate(Routes.reader(chapterId, chapterTitle)) {
+                    popUpTo(Routes.READER) { inclusive = true }
+                }
+            }
+            onConsumePendingChapter()
         }
     }
 

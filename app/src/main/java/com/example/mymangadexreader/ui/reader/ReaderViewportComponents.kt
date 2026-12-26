@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,9 +46,12 @@ import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.imageLoader
 import coil.request.ImageRequest
+import com.example.mymangadexreader.data.NetworkMonitor
 import com.example.mymangadexreader.ui.viewmodel.ReadingDirection
 import com.example.mymangadexreader.ui.viewmodel.ReadingMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlin.math.absoluteValue
@@ -325,6 +329,31 @@ internal fun scrollTarget(
     return currentPage.takeIf { it != firstVisible }
 }
 
+/**
+ * Keeps the page number and the viewport from chasing each other. The viewport only reports pages the reader
+ * scrolled to; a page it reported itself never scrolls it back, and a jump by a button or the slider is not reported.
+ */
+internal class PageSync(private var followsViewport: Boolean = false) {
+    private var sentPage: Int? = null
+
+    fun onScrolledByReader() {
+        followsViewport = true
+    }
+
+    fun pageToReport(visiblePage: Int?): Int? {
+        if (!followsViewport || visiblePage == null) return null
+        sentPage = visiblePage
+        return visiblePage
+    }
+
+    fun cameFromViewport(page: Int): Boolean = page == sentPage
+
+    fun onJump() {
+        followsViewport = false
+        sentPage = null
+    }
+}
+
 @Composable
 fun ScrollReadingMode(
     pages: List<String>,
@@ -341,6 +370,7 @@ fun ScrollReadingMode(
     onToggleControls: () -> Unit,
     onLongPressPage: (Int, String) -> Unit,
     onNextChapter: () -> Unit,
+    onRetryPage: () -> Unit = {},
     imageLoader: ImageLoader = LocalContext.current.imageLoader
 ) {
     val listState = rememberLazyListState(
@@ -367,16 +397,22 @@ fun ScrollReadingMode(
         }
     }
 
-    LaunchedEffect(pages) {
-        snapshotFlow { listState.isScrollInProgress }.first { it }
-        scrolled = true
-    }
+    val sync = remember(pages) { PageSync() }
+    var jumps by remember { mutableIntStateOf(0) }
+    val reportPage by rememberUpdatedState(onPageChange)
 
-    LaunchedEffect(reportedPage) {
-        reportedPage?.let(onPageChange)
+    LaunchedEffect(pages) {
+        snapshotFlow { (listState.isScrollInProgress && jumps == 0) to reportedPage }.collect { (scrolling, page) ->
+            if (scrolling) {
+                scrolled = true
+                sync.onScrolledByReader()
+            }
+            sync.pageToReport(page)?.let(reportPage)
+        }
     }
 
     LaunchedEffect(currentPage) {
+        if (sync.cameFromViewport(currentPage)) return@LaunchedEffect
         scrollTarget(
             currentPage = currentPage,
             reportedPage = reportedPage,
@@ -384,15 +420,28 @@ fun ScrollReadingMode(
             firstVisibleOffset = listState.firstVisibleItemScrollOffset,
             pageCount = pages.size
         )?.let {
-            scrolled = true
-            listState.scrollToItem(it)
+            sync.onJump()
+            jumps++
+            try {
+                scrolled = true
+                listState.scrollToItem(it)
+            } finally {
+                jumps--
+            }
+            if (it != currentPage) reportPage(it)
         }
     }
 
     LaunchedEffect(autoScrollEnabled, autoScrollSpeed) {
         if (!autoScrollEnabled) return@LaunchedEffect
         while (isActive) {
-            listState.scrollBy(3.5f * autoScrollSpeed)
+            // Wait for the reader's own swipe to end; it would cancel this scroll.
+            snapshotFlow { listState.isScrollInProgress }.first { !it }
+            try {
+                listState.scrollBy(3.5f * autoScrollSpeed)
+            } catch (_: CancellationException) {
+                ensureActive()
+            }
             delay(16L)
         }
     }
@@ -410,6 +459,7 @@ fun ScrollReadingMode(
                 imageLoader = imageLoader,
                 onTap = onToggleControls,
                 onLongPress = { onLongPressPage(index + 1, pageUrl) },
+                onRetry = onRetryPage,
                 onLoaded = { if (index == pages.lastIndex) lastPageLoaded = true }
             )
         }
@@ -420,7 +470,8 @@ fun ScrollReadingMode(
                     commentThreadId = commentThreadId,
                     commentRepliesCount = commentRepliesCount,
                     onOpenComments = onOpenComments,
-                    onNavigate = onNextChapter
+                    onNavigate = onNextChapter,
+                    modifier = Modifier.navigationBarsPadding().padding(bottom = READER_CONTROLS_HEIGHT)
                 )
             }
         } else if (commentThreadId != null) {
@@ -429,6 +480,8 @@ fun ScrollReadingMode(
                     onClick = onOpenComments,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = READER_CONTROLS_HEIGHT)
                         .padding(16.dp)
                 ) {
                     Icon(Icons.Default.Forum, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -456,6 +509,7 @@ fun PageReadingMode(
     onToggleControls: () -> Unit,
     onLongPressPage: (Int, String) -> Unit,
     onNextChapter: () -> Unit,
+    onRetryPage: () -> Unit = {},
     imageLoader: ImageLoader = LocalContext.current.imageLoader
 ) {
     val spreadCount = if (doublePageSpread) (pages.size + 1) / 2 else pages.size
@@ -467,16 +521,31 @@ fun PageReadingMode(
         pageCount = { totalPageCount }
     )
 
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage < spreadCount) {
-            onPageChange(pageOfSpread(pagerState.currentPage, pages.size, doublePageSpread))
-        }
+    val sync = remember(pages) { PageSync(followsViewport = true) }
+    var jumps by remember { mutableIntStateOf(0) }
+    val reportPage by rememberUpdatedState(onPageChange)
+
+    LaunchedEffect(pages) {
+        snapshotFlow { (pagerState.isScrollInProgress && jumps == 0) to pagerState.currentPage }
+            .collect { (scrolling, spread) ->
+                if (scrolling) sync.onScrolledByReader()
+                if (spread < spreadCount) {
+                    sync.pageToReport(pageOfSpread(spread, pages.size, doublePageSpread))?.let(reportPage)
+                }
+            }
     }
 
     LaunchedEffect(currentPage, doublePageSpread) {
+        if (sync.cameFromViewport(currentPage)) return@LaunchedEffect
         val targetSpread = if (doublePageSpread) currentPage / 2 else currentPage
         if (pagerState.currentPage != targetSpread && targetSpread < spreadCount) {
-            pagerState.animateScrollToPage(targetSpread)
+            sync.onJump()
+            jumps++
+            try {
+                pagerState.animateScrollToPage(targetSpread)
+            } finally {
+                jumps--
+            }
         }
     }
 
@@ -519,7 +588,8 @@ fun PageReadingMode(
                                         autoCropBorders = autoCropBorders,
                                         imageLoader = imageLoader,
                                         onTap = onToggleControls,
-                                        onLongPress = { onLongPressPage(secondIdx + 1, secondUrl) }
+                                        onLongPress = { onLongPressPage(secondIdx + 1, secondUrl) },
+                                        onRetry = onRetryPage
                                     )
                                 }
                             }
@@ -531,7 +601,8 @@ fun PageReadingMode(
                                     autoCropBorders = autoCropBorders,
                                     imageLoader = imageLoader,
                                     onTap = onToggleControls,
-                                    onLongPress = { onLongPressPage(firstIdx + 1, firstUrl) }
+                                    onLongPress = { onLongPressPage(firstIdx + 1, firstUrl) },
+                                    onRetry = onRetryPage
                                 )
                             }
                         } else {
@@ -543,7 +614,8 @@ fun PageReadingMode(
                                     autoCropBorders = autoCropBorders,
                                     imageLoader = imageLoader,
                                     onTap = onToggleControls,
-                                    onLongPress = { onLongPressPage(firstIdx + 1, firstUrl) }
+                                    onLongPress = { onLongPressPage(firstIdx + 1, firstUrl) },
+                                    onRetry = onRetryPage
                                 )
                             }
                             if (secondUrl != null) {
@@ -555,7 +627,8 @@ fun PageReadingMode(
                                         autoCropBorders = autoCropBorders,
                                         imageLoader = imageLoader,
                                         onTap = onToggleControls,
-                                        onLongPress = { onLongPressPage(secondIdx + 1, secondUrl) }
+                                        onLongPress = { onLongPressPage(secondIdx + 1, secondUrl) },
+                                        onRetry = onRetryPage
                                     )
                                 }
                             }
@@ -570,7 +643,8 @@ fun PageReadingMode(
                         autoCropBorders = autoCropBorders,
                         imageLoader = imageLoader,
                         onTap = onToggleControls,
-                        onLongPress = { onLongPressPage(spreadIdx + 1, pageUrl) }
+                        onLongPress = { onLongPressPage(spreadIdx + 1, pageUrl) },
+                        onRetry = onRetryPage
                     )
                 }
             } else {
@@ -673,10 +747,11 @@ private fun NextChapterCard(
     commentThreadId: Int?,
     commentRepliesCount: Int,
     onOpenComments: () -> Unit,
-    onNavigate: () -> Unit
+    onNavigate: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(16.dp),
         colors = CardDefaults.cardColors(
@@ -726,6 +801,10 @@ private fun NextChapterCard(
 }
 
 private const val LOADING_PAGE_ASPECT_RATIO = 0.7f
+private const val MAX_AUTO_RETRIES = 3
+
+/** Room below the last item, so the page controls do not cover its buttons. */
+private val READER_CONTROLS_HEIGHT = 88.dp
 
 @Composable
 fun PageImage(
@@ -736,10 +815,13 @@ fun PageImage(
     imageLoader: ImageLoader = LocalContext.current.imageLoader,
     onTap: () -> Unit,
     onLongPress: () -> Unit = {},
+    onRetry: () -> Unit = {},
     onLoaded: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var isLoading by remember { mutableStateOf(true) }
+    var hasFailed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
@@ -765,12 +847,24 @@ fun PageImage(
         )
     }
 
+    val isOnline by NetworkMonitor.isOnlineFlow.collectAsState()
+    var autoRetries by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isOnline) { autoRetries = 0 }
+    // A network is reported before it can be used, so one retry right away would often fail again.
+    LaunchedEffect(hasFailed, isOnline, attempt) {
+        if (hasFailed && isOnline && autoRetries < MAX_AUTO_RETRIES) {
+            delay(2_000L shl autoRetries)
+            autoRetries++
+            attempt++
+        }
+    }
+
     Box(
         modifier = when {
             fillHeight -> Modifier.fillMaxSize()
             // Without a page-sized placeholder the whole chapter fits on the screen until its images arrive, and
-            // the list falls back to page 1 instead of the saved page.
-            isLoading -> Modifier.fillMaxWidth().aspectRatio(LOADING_PAGE_ASPECT_RATIO)
+            // the list falls back to page 1 instead of the saved page. A failed page keeps its place too.
+            isLoading || hasFailed -> Modifier.fillMaxWidth().aspectRatio(LOADING_PAGE_ASPECT_RATIO)
             else -> Modifier.fillMaxWidth()
         }
             .clipToBounds()
@@ -814,24 +908,41 @@ fun PageImage(
             },
         contentAlignment = Alignment.Center
     ) {
-        AsyncImage(
-            model = imageModel,
-            imageLoader = imageLoader,
-            contentDescription = "Trang $pageNumber",
-            contentScale = if (fillHeight) ContentScale.Fit else ContentScale.FillWidth,
-            onState = { state ->
-                isLoading = state is AsyncImagePainter.State.Loading
-                if (state is AsyncImagePainter.State.Success) onLoaded()
-            },
-            modifier = (if (fillHeight) Modifier.fillMaxSize()
-            else Modifier.fillMaxWidth().wrapContentHeight())
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offset.x
-                    translationY = offset.y
+        key(attempt) {
+            AsyncImage(
+                model = imageModel,
+                imageLoader = imageLoader,
+                contentDescription = "Trang $pageNumber",
+                contentScale = if (fillHeight) ContentScale.Fit else ContentScale.FillWidth,
+                onState = { state ->
+                    isLoading = state is AsyncImagePainter.State.Loading
+                    hasFailed = state is AsyncImagePainter.State.Error
+                    if (state is AsyncImagePainter.State.Success) onLoaded()
+                },
+                modifier = (if (fillHeight) Modifier.fillMaxSize()
+                else Modifier.fillMaxWidth().wrapContentHeight())
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    }
+            )
+        }
+        if (hasFailed) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(16.dp)
+            ) {
+                Text("Không tải được trang $pageNumber", color = Color.White, textAlign = TextAlign.Center)
+                FilledTonalButton(onClick = { onRetry(); attempt++ }) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Thử lại")
                 }
-        )
+            }
+        }
         if (isLoading) {
             CircularProgressIndicator(
                 modifier = Modifier.padding(32.dp).size(40.dp)

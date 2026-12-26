@@ -2,6 +2,8 @@ package com.example.mymangadexreader.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -28,9 +30,10 @@ import com.example.mymangadexreader.data.UpdateNotificationManager
 class UpdatesWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         UpdateNotificationManager.init(context)
-        val unreadCount = UpdateNotificationManager.unreadCountFlow.value
 
         provideContent {
+            // Observed, because updating a widget whose session is still running does not come back here.
+            val unreadCount by UpdateNotificationManager.unreadCountFlow.collectAsState()
             GlanceTheme {
                 UpdatesWidgetContent(unreadCount = unreadCount)
             }

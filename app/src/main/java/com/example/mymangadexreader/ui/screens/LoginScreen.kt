@@ -242,7 +242,7 @@ fun LoginScreen(
                                     IconButton(onClick = { secretVisible = !secretVisible }) {
                                         Icon(
                                             if (secretVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            contentDescription = null
+                                            contentDescription = if (secretVisible) "Ẩn" else "Hiện"
                                         )
                                     }
                                 },

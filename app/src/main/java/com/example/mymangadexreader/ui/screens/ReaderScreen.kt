@@ -22,6 +22,8 @@ import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.*
@@ -49,6 +51,7 @@ import com.example.mymangadexreader.ui.components.ReportDialog
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.reader.PageReadingMode
 import com.example.mymangadexreader.ui.reader.ReaderSettingsBottomSheet
+import com.example.mymangadexreader.ui.reader.ReaderWindowEffect
 import com.example.mymangadexreader.ui.reader.ScrollReadingMode
 import com.example.mymangadexreader.ui.reader.rememberGalleryPermission
 import com.example.mymangadexreader.ui.viewmodel.ReaderViewModel
@@ -95,31 +98,7 @@ fun ReaderScreen(
         viewModel.loadChapter(chapterId, chapterTitle)
     }
 
-    // Keep screen on
-    DisposableEffect(uiState.keepScreenOn, view) {
-        view.keepScreenOn = uiState.keepScreenOn
-        onDispose {
-            view.keepScreenOn = false
-        }
-    }
-
-    // Custom reader brightness
-    DisposableEffect(uiState.readerBrightness, context) {
-        val window = (context as? Activity)?.window
-        val originalBrightness = window?.attributes?.screenBrightness ?: -1f
-        if (window != null) {
-            val lp = window.attributes
-            lp.screenBrightness = uiState.readerBrightness
-            window.attributes = lp
-        }
-        onDispose {
-            if (window != null) {
-                val lp = window.attributes
-                lp.screenBrightness = originalBrightness
-                window.attributes = lp
-            }
-        }
-    }
+    ReaderWindowEffect(brightness = uiState.readerBrightness, keepScreenOn = uiState.keepScreenOn)
 
     // Immersive system bars toggle
     DisposableEffect(uiState.showControls, view) {
@@ -346,7 +325,8 @@ fun ReaderScreen(
                         onNextChapter = {
                             val next = ChapterNavigationManager.nextChapter ?: return@ScrollReadingMode
                             onNavigateToChapter(next.id, next.title)
-                        }
+                        },
+                        onRetryPage = viewModel::refreshExpiredPageUrls
                     )
                 }
             }
@@ -370,7 +350,8 @@ fun ReaderScreen(
                         onNextChapter = {
                             val next = ChapterNavigationManager.nextChapter ?: return@PageReadingMode
                             onNavigateToChapter(next.id, next.title)
-                        }
+                        },
+                        onRetryPage = viewModel::refreshExpiredPageUrls
                     )
                 }
             }
@@ -500,6 +481,13 @@ fun ReaderScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    if (uiState.hasPrevChapter) {
+                        IconButton(onClick = {
+                            ChapterNavigationManager.prevChapter?.let { onNavigateToChapter(it.id, it.title) }
+                        }) {
+                            Icon(Icons.Default.SkipPrevious, contentDescription = "Chương trước", tint = Color.White)
+                        }
+                    }
                     IconButton(
                         onClick = { viewModel.goToPrevPage() },
                         enabled = uiState.currentPage > 0
@@ -536,7 +524,7 @@ fun ReaderScreen(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(28.dp)
+                                    .height(48.dp)
                             )
                         }
                     }
@@ -551,6 +539,13 @@ fun ReaderScreen(
                             tint = if (uiState.currentPage < uiState.pages.size - 1) Color.White else Color.White.copy(alpha = 0.3f),
                             modifier = Modifier.size(18.dp)
                         )
+                    }
+                    if (uiState.hasNextChapter) {
+                        IconButton(onClick = {
+                            ChapterNavigationManager.nextChapter?.let { onNavigateToChapter(it.id, it.title) }
+                        }) {
+                            Icon(Icons.Default.SkipNext, contentDescription = "Chương sau", tint = Color.White)
+                        }
                     }
                 }
             }
