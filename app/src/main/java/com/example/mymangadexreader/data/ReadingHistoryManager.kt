@@ -5,17 +5,33 @@ import com.example.mymangadexreader.data.local.AppDatabase
 import com.example.mymangadexreader.data.local.ChapterPageProgressEntity
 import com.example.mymangadexreader.data.local.ReadChapterEntity
 import com.example.mymangadexreader.data.local.ReadingHistoryEntity
+import com.example.mymangadexreader.widget.refreshContinueReadingWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.ConcurrentHashMap
+
+internal const val WIDGET_REFRESH_MILLIS = 3_000L
+
+/** Emits at most once per [periodMillis]; values in between are skipped, but the last one always arrives. */
+internal fun <T> Flow<T>.throttleLatest(periodMillis: Long): Flow<T> = conflate().transform {
+    emit(it)
+    delay(periodMillis)
+}
 
 object ReadingHistoryManager {
 
@@ -27,6 +43,10 @@ object ReadingHistoryManager {
 
     private val _entries = MutableStateFlow<List<ReadingHistoryEntry>>(emptyList())
     val entriesFlow: StateFlow<List<ReadingHistoryEntry>> = _entries.asStateFlow()
+
+    /** The most recently read manga, as shown by the "Tiếp tục đọc" widget. */
+    val latestEntryFlow: Flow<ReadingHistoryEntry?> =
+        _entries.map { list -> list.maxByOrNull { it.lastReadAt } }.distinctUntilChanged()
 
     /** Set of chapter IDs that the user has opened/started reading */
     private val _readChapterIds = MutableStateFlow<Set<String>>(emptySet())
@@ -55,6 +75,12 @@ object ReadingHistoryManager {
 
         database.readChapterDao().observeAllIds()
             .onEach { ids -> _readChapterIds.value = ids.toSet() }
+            .launchIn(scope)
+
+        val appContext = context.applicationContext
+        latestEntryFlow.drop(1)
+            .throttleLatest(WIDGET_REFRESH_MILLIS)
+            .onEach { runCatching { refreshContinueReadingWidget(appContext) } }
             .launchIn(scope)
     }
 

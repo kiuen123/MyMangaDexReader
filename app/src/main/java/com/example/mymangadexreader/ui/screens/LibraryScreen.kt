@@ -147,7 +147,7 @@ fun LibraryTab(
                         CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                     }
 
-                    uiState.error != null && uiState.statusMap.isEmpty() -> {
+                    uiState.error != null && uiState.mangaList.isEmpty() && !uiState.isLoadingManga -> {
                         Column(
                             modifier = Modifier.align(Alignment.Center),
                             horizontalAlignment = Alignment.CenterHorizontally,

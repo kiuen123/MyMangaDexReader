@@ -64,6 +64,7 @@ data class HomeUiState(
     val groupResults: List<ScanlationGroupData> = emptyList(),
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
+    val loadMoreFailed: Boolean = false,
     val error: String? = null,
     val searchQuery: String = "",
     val hasMore: Boolean = true,
@@ -84,6 +85,14 @@ data class HomeUiState(
             selectedOriginalLanguages.size + selectedDemographics.size +
             if (sortOption != MangaSortOption.FOLLOWED_COUNT) 1 else 0
 }
+
+internal fun shouldAutoLoadMore(
+    totalItems: Int,
+    lastVisibleIndex: Int,
+    hasMore: Boolean,
+    isLoadingMore: Boolean,
+    loadMoreFailed: Boolean
+): Boolean = totalItems > 0 && lastVisibleIndex >= totalItems - 4 && hasMore && !isLoadingMore && !loadMoreFailed
 
 private suspend fun discoverManga(query: String, offset: Int, state: HomeUiState): Result<MangaListResponse> =
     MangaRepository.discoverManga(
@@ -112,15 +121,11 @@ class HomeViewModel(
     private var searchJob: Job? = null
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
+    private var tagsJob: Job? = null
     private var currentQuery: String = ""
 
     init {
-        viewModelScope.launch {
-            val tagsResult = fetchTags()
-            if (tagsResult is Result.Success) {
-                _uiState.value = _uiState.value.copy(availableTags = tagsResult.data)
-            }
-        }
+        loadTagsIfNeeded()
         LanguagePreference.selectedLanguageFlow
             .onEach { lang ->
                 _uiState.value = _uiState.value.copy(selectedLanguage = lang)
@@ -129,12 +134,31 @@ class HomeViewModel(
             .launchIn(viewModelScope)
     }
 
+    private fun loadTagsIfNeeded() {
+        if (_uiState.value.availableTags.isNotEmpty() || tagsJob?.isActive == true) return
+        tagsJob = viewModelScope.launch {
+            val tagsResult = fetchTags()
+            if (tagsResult is Result.Success) {
+                _uiState.value = _uiState.value.copy(availableTags = tagsResult.data)
+            }
+        }
+    }
+
     private fun loadInitial() {
         loadJob?.cancel()
         loadMoreJob?.cancel()
         loadJob = viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, isLoadingMore = false, error = null)
-            when (_uiState.value.searchMode) {
+            val mode = _uiState.value.searchMode
+            _uiState.value = _uiState.value.copy(
+                isLoading = true,
+                isLoadingMore = false,
+                loadMoreFailed = false,
+                error = null,
+                mangaList = if (mode == HomeSearchMode.MANGA) emptyList() else _uiState.value.mangaList,
+                currentOffset = if (mode == HomeSearchMode.MANGA) 0 else _uiState.value.currentOffset,
+                hasMore = if (mode == HomeSearchMode.MANGA) false else _uiState.value.hasMore
+            )
+            when (mode) {
                 HomeSearchMode.MANGA -> fetchManga(reset = true)
                 HomeSearchMode.AUTHOR -> fetchAuthors()
                 HomeSearchMode.GROUP -> fetchGroups()
@@ -186,6 +210,7 @@ class HomeViewModel(
                     mangaList = newList,
                     isLoading = false,
                     isLoadingMore = false,
+                    loadMoreFailed = false,
                     error = null,
                     currentOffset = offset + fetched.size,
                     hasMore = (offset + fetched.size) < result.data.total
@@ -196,6 +221,7 @@ class HomeViewModel(
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     isLoadingMore = false,
+                    loadMoreFailed = !reset,
                     error = result.message
                 )
             }
@@ -296,8 +322,15 @@ class HomeViewModel(
 
     fun loadMore() {
         if (_uiState.value.searchMode != HomeSearchMode.MANGA) return
+        if (_uiState.value.isLoadingMore || !_uiState.value.hasMore || _uiState.value.isLoading || _uiState.value.loadMoreFailed) return
+        _uiState.value = _uiState.value.copy(isLoadingMore = true, loadMoreFailed = false, error = null)
+        loadMoreJob = viewModelScope.launch { fetchManga(reset = false) }
+    }
+
+    internal fun retryLoadMore() {
+        if (_uiState.value.searchMode != HomeSearchMode.MANGA) return
         if (_uiState.value.isLoadingMore || !_uiState.value.hasMore || _uiState.value.isLoading) return
-        _uiState.value = _uiState.value.copy(isLoadingMore = true)
+        _uiState.value = _uiState.value.copy(isLoadingMore = true, loadMoreFailed = false, error = null)
         loadMoreJob = viewModelScope.launch { fetchManga(reset = false) }
     }
 
@@ -330,7 +363,10 @@ class HomeViewModel(
         applyFilters(emptySet(), emptySet(), emptySet(), emptySet(), emptySet(), MangaSortOption.FOLLOWED_COUNT)
     }
 
-    fun retry() { loadInitial() }
+    fun retry() {
+        loadTagsIfNeeded()
+        loadInitial()
+    }
 
     fun clearActionMessage() {
         _uiState.value = _uiState.value.copy(actionMessage = null)

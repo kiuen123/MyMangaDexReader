@@ -7,8 +7,16 @@ import com.example.mymangadexreader.data.local.CachedChaptersEntity
 import com.example.mymangadexreader.data.local.CachedMangaEntity
 import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.ChapterListResponse
+import com.example.mymangadexreader.data.model.MangaData
+import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+
+internal fun MangaData.genreNames(): List<String> =
+    attributes.tags?.mapNotNull { it.attributes?.getName() }.orEmpty()
+
+internal fun MangaData.coverUrl(): String? =
+    relationships.firstOrNull { it.type == "cover_art" }?.attributes?.fileName?.let { buildCoverUrl(id, it, 512) }
 
 object OfflineCacheManager {
     private var db: AppDatabase? = null
@@ -35,8 +43,8 @@ object OfflineCacheManager {
 
     suspend fun getCachedMangaDetail(mangaId: String): MangaDetailResponse? {
         val database = db ?: return null
-        val entity = database.offlineCacheDao().getManga(mangaId) ?: return null
         return try {
+            val entity = database.offlineCacheDao().getManga(mangaId) ?: return null
             gson.fromJson(entity.json, MangaDetailResponse::class.java)
         } catch (_: Exception) {
             null

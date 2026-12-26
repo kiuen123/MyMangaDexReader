@@ -7,7 +7,10 @@ import com.example.mymangadexreader.data.ChapterNavigationManager.ChapterInfo
 import com.example.mymangadexreader.data.ReadingHistoryEntry
 import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.UpdateNotificationManager
+import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.MangaData
+import com.example.mymangadexreader.data.model.MangaListResponse
+import com.example.mymangadexreader.data.model.Tag
 import com.example.mymangadexreader.data.repository.Result
 import com.example.mymangadexreader.data.repository.TrackedMangaItem
 import com.example.mymangadexreader.data.secret.InMemorySharedPreferences
@@ -15,8 +18,18 @@ import com.example.mymangadexreader.data.secret.NhentaiNetworkClient
 import com.example.mymangadexreader.data.secret.SecretOfflineManager
 import com.example.mymangadexreader.data.worker.downloadPageFile
 import com.example.mymangadexreader.ui.reader.needsStoragePermission
+import com.example.mymangadexreader.ui.viewmodel.HomeViewModel
+import com.example.mymangadexreader.ui.viewmodel.MangaSortOption
 import com.example.mymangadexreader.ui.viewmodel.ReadingTimer
+import com.example.mymangadexreader.ui.viewmodel.chapterIdsUpTo
+import com.example.mymangadexreader.ui.viewmodel.shouldAutoLoadMore
 import com.google.gson.Gson
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -404,5 +417,138 @@ class FollowUpBugRegressionTest {
         val storage = (0 until permissions.length).map { permissions.item(it) as Element }
             .single { it.getAttribute("android:name") == "android.permission.WRITE_EXTERNAL_STORAGE" }
         assertEquals("28", storage.getAttribute("android:maxSdkVersion"))
+    }
+
+    // ───── Home & MangaDetail follow-up fixes ─────
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun withMainDispatcher(block: () -> Unit) {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            block()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun mangaListPage(ids: List<String>, total: Int): Result<MangaListResponse> {
+        val dataJson = ids.joinToString(",") { id ->
+            """{"id":"$id","type":"manga","attributes":{"title":{"en":"$id"}},"relationships":[]}"""
+        }
+        return Result.Success(
+            Gson().fromJson(
+                """{"result":"ok","data":[$dataJson],"limit":20,"offset":0,"total":$total}""",
+                MangaListResponse::class.java
+            )
+        )
+    }
+
+    private fun chapterItem(id: String, number: String?): ChapterData {
+        val chJson = if (number == null) "null" else "\"$number\""
+        return Gson().fromJson(
+            """{"id":"$id","attributes":{"chapter":$chJson,"pages":10}}""",
+            ChapterData::class.java
+        )
+    }
+
+    @Test
+    fun `home reset clears previous results when new filter fails`() = withMainDispatcher {
+        var calls = 0
+        val viewModel = HomeViewModel(
+            fetchTags = { Result.Success(emptyList()) },
+            discover = { _, _, _ ->
+                when (++calls) {
+                    1 -> mangaListPage(listOf("m1", "m2"), total = 10)
+                    else -> Result.Error("offline")
+                }
+            }
+        )
+        try {
+            assertEquals(listOf("m1", "m2"), viewModel.uiState.value.mangaList.map { it.id })
+            viewModel.selectSortOption(MangaSortOption.entries.first { it != viewModel.uiState.value.sortOption })
+
+            val state = viewModel.uiState.value
+            assertTrue(state.mangaList.isEmpty())
+            assertEquals(0, state.currentOffset)
+            assertFalse(state.hasMore)
+            assertEquals("offline", state.error)
+
+            viewModel.loadMore()
+            assertEquals(2, calls)
+        } finally {
+            viewModel.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `home load more stops after error until retryLoadMore is called`() = withMainDispatcher {
+        var calls = 0
+        val viewModel = HomeViewModel(
+            fetchTags = { Result.Success(emptyList()) },
+            discover = { _, _, _ ->
+                when (++calls) {
+                    1 -> mangaListPage(listOf("m1"), total = 10)
+                    2 -> Result.Error("timeout")
+                    else -> mangaListPage(listOf("m2"), total = 10)
+                }
+            }
+        )
+        try {
+            viewModel.loadMore()
+            assertEquals(2, calls)
+            assertTrue(viewModel.uiState.value.loadMoreFailed)
+            assertFalse(viewModel.uiState.value.isLoadingMore)
+            assertFalse(shouldAutoLoadMore(10, 9, hasMore = true, isLoadingMore = false, loadMoreFailed = true))
+
+            viewModel.loadMore()
+            assertEquals(2, calls)
+
+            viewModel.retryLoadMore()
+            assertEquals(3, calls)
+            assertFalse(viewModel.uiState.value.loadMoreFailed)
+            assertEquals(listOf("m1", "m2"), viewModel.uiState.value.mangaList.map { it.id })
+        } finally {
+            viewModel.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `home retry reloads tags only when availableTags is empty`() = withMainDispatcher {
+        var tagCalls = 0
+        val tag = Gson().fromJson("""{"id":"t1","attributes":{"name":{"en":"Action"}}}""", Tag::class.java)
+        val viewModel = HomeViewModel(
+            fetchTags = {
+                if (++tagCalls == 1) Result.Error("network") else Result.Success(listOf(tag))
+            },
+            discover = { _, _, _ -> mangaListPage(emptyList(), total = 0) }
+        )
+        try {
+            assertEquals(1, tagCalls)
+            assertTrue(viewModel.uiState.value.availableTags.isEmpty())
+
+            viewModel.retry()
+            assertEquals(2, tagCalls)
+            assertEquals(listOf("t1"), viewModel.uiState.value.availableTags.map { it.id })
+
+            viewModel.retry()
+            assertEquals(2, tagCalls)
+        } finally {
+            viewModel.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `chapterIdsUpTo handles unnumbered chapters properly`() {
+        val chapters = listOf(
+            chapterItem("extra0", null),
+            chapterItem("ch1", "1"),
+            chapterItem("extra1", "Extra"),
+            chapterItem("ch2", "2"),
+            chapterItem("ch3", "3")
+        )
+
+        assertEquals(listOf("extra1"), chapterIdsUpTo("extra1", chapters))
+        assertEquals(listOf("ch1", "ch2"), chapterIdsUpTo("ch2", chapters))
+        assertEquals(emptyList<String>(), chapterIdsUpTo("missing", chapters))
     }
 }

@@ -5,9 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.model.MangaData
+import com.example.mymangadexreader.data.model.MangaListResponse
 import com.example.mymangadexreader.data.model.MangaStatus
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,10 +39,24 @@ data class LibraryUiState(
     fun countFor(status: MangaStatus) = statusMap.values.count { it == status.code }
 }
 
-class LibraryViewModel : ViewModel() {
+class LibraryViewModel(
+    private val fetchStatuses: suspend () -> Result<Map<String, String>> = { MangaRepository.getMangaStatuses() },
+    private val fetchFollowed: suspend () -> Result<List<MangaData>> = { MangaRepository.getFollowedManga() },
+    private val fetchManga: suspend (ids: List<String>) -> Result<MangaListResponse> =
+        { MangaRepository.getMangaByIds(it) },
+    private val fetchReadMarkers: suspend (mangaIds: List<String>) -> Result<Map<String, List<String>>> =
+        { MangaRepository.getBatchMangaReadMarkers(it) }
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
+
+    private var libraryJob: Job? = null
+    private var mangaJob: Job? = null
+
+    /** An empty tab only counts as empty when the list behind it was really loaded. */
+    private var statusError: String? = null
+    private var followedError: String? = null
 
     init {
         TokenManager.isLoggedInFlow
@@ -49,6 +65,8 @@ class LibraryViewModel : ViewModel() {
                 if (loggedIn) {
                     loadLibrary()
                 } else {
+                    libraryJob?.cancel()
+                    mangaJob?.cancel()
                     _uiState.value = LibraryUiState(isLoggedIn = false)
                 }
             }
@@ -60,14 +78,17 @@ class LibraryViewModel : ViewModel() {
             _uiState.value = LibraryUiState(isLoggedIn = false)
             return
         }
-        viewModelScope.launch {
+        libraryJob?.cancel()
+        libraryJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoadingStatuses = true, error = null)
-            val statusResult = MangaRepository.getMangaStatuses()
-            val followedResult = MangaRepository.getFollowedManga()
+            val statusResult = fetchStatuses()
+            val followedResult = fetchFollowed()
+            statusError = (statusResult as? Result.Error)?.message
+            followedError = (followedResult as? Result.Error)?.message
+            val followed = (followedResult as? Result.Success)?.data ?: _uiState.value.followedManga
 
             when (statusResult) {
                 is Result.Success -> {
-                    val followed = (followedResult as? Result.Success)?.data ?: _uiState.value.followedManga
                     _uiState.value = _uiState.value.copy(
                         statusMap = statusResult.data,
                         followedManga = followed,
@@ -79,9 +100,11 @@ class LibraryViewModel : ViewModel() {
                 }
                 is Result.Error -> {
                     _uiState.value = _uiState.value.copy(
+                        followedManga = followed,
                         isLoadingStatuses = false,
                         error = statusResult.message
                     )
+                    if (_uiState.value.selectedStatus == null) loadMangaForCurrentSelection()
                 }
                 else -> {}
             }
@@ -98,7 +121,7 @@ class LibraryViewModel : ViewModel() {
         if (mangaIds.isEmpty()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncingReadMarkers = true)
-            when (val res = MangaRepository.getBatchMangaReadMarkers(mangaIds)) {
+            when (val res = fetchReadMarkers(mangaIds)) {
                 is Result.Success -> {
                     var totalMerged = 0
                     res.data.forEach { (mangaId, chapterIds) ->
@@ -137,21 +160,23 @@ class LibraryViewModel : ViewModel() {
     }
 
     private fun loadMangaForCurrentSelection() {
+        mangaJob?.cancel()
         if (_uiState.value.selectedStatus == null) {
             _uiState.value = _uiState.value.copy(
                 mangaList = _uiState.value.followedManga,
-                isLoadingManga = false
+                isLoadingManga = false,
+                error = followedError
             )
             return
         }
         val ids = _uiState.value.selectedIds
         if (ids.isEmpty()) {
-            _uiState.value = _uiState.value.copy(mangaList = emptyList(), isLoadingManga = false)
+            _uiState.value = _uiState.value.copy(mangaList = emptyList(), isLoadingManga = false, error = statusError)
             return
         }
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoadingManga = true)
-            when (val result = MangaRepository.getMangaByIds(ids)) {
+        mangaJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingManga = true, error = null)
+            when (val result = fetchManga(ids)) {
                 is Result.Success -> {
                     _uiState.value = _uiState.value.copy(
                         mangaList = result.data.data,

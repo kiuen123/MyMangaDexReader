@@ -2,7 +2,13 @@ package com.example.mymangadexreader.data
 
 /** Lưu danh sách chương của manga hiện tại để hỗ trợ chuyển chương khi đọc */
 object ChapterNavigationManager {
-    data class ChapterInfo(val id: String, val title: String)
+    /** [number] và [groupIds] giúp chọn đúng chương kế khi nhiều nhóm dịch cùng đăng một chương. */
+    data class ChapterInfo(
+        val id: String,
+        val title: String,
+        val number: String? = null,
+        val groupIds: List<String> = emptyList()
+    )
 
     /** Danh sách chương và truyện của một lần đọc; trình đọc giữ lại để khôi phục khi quay về từ truyện khác. */
     class Snapshot internal constructor(
@@ -14,8 +20,25 @@ object ChapterNavigationManager {
         val mangaTags: List<String> = emptyList()
     ) {
         /** Null khi chương đang đọc không nằm trong danh sách, ví dụ chương thuộc ngôn ngữ khác. */
-        val nextChapter: ChapterInfo? get() = if (currentIndex < 0) null else chapters.getOrNull(currentIndex + 1)
-        val prevChapter: ChapterInfo? get() = chapters.getOrNull(currentIndex - 1)
+        val nextChapter: ChapterInfo? get() = neighbour(step = 1)
+        val prevChapter: ChapterInfo? get() = neighbour(step = -1)
+
+        /** Chương gần nhất có số khác chương đang đọc; nếu nhiều nhóm cùng đăng thì ưu tiên nhóm đang đọc. */
+        private fun neighbour(step: Int): ChapterInfo? {
+            val here = chapters.getOrNull(currentIndex) ?: return null
+            val ahead = generateSequence(currentIndex + step) { it + step }
+                .takeWhile { it in chapters.indices }
+                .map { chapters[it] }
+                .dropWhile { it.isSameChapterAs(here) }
+                .toList()
+            val nearest = ahead.firstOrNull() ?: return null
+            return ahead.takeWhile { it.id == nearest.id || it.isSameChapterAs(nearest) }
+                .firstOrNull { other -> other.groupIds.any { it in here.groupIds } }
+                ?: nearest
+        }
+
+        private fun ChapterInfo.isSameChapterAs(other: ChapterInfo): Boolean =
+            id == other.id || (number != null && number == other.number)
     }
 
     private var current = Snapshot()

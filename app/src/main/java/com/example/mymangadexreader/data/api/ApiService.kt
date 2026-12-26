@@ -120,6 +120,8 @@ interface MangaDexApiService {
         @Query("ids[]") ids: List<String>,
         @Query("limit") limit: Int = 100,
         @Query("includes[]") includes: List<String> = listOf("cover_art"),
+        // Without this the server leaves out pornographic manga, even though they were asked for by id.
+        @Query("contentRating[]") contentRating: List<String> = listOf("safe", "suggestive", "erotica", "pornographic"),
         @QueryMap order: Map<String, String> = emptyMap()
     ): Response<MangaListResponse>
 

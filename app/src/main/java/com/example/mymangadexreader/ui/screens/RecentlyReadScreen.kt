@@ -217,7 +217,6 @@ private fun RecentlyReadItem(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton(
                     onClick = onContinueClick,
-                    modifier = Modifier.size(42.dp),
                     enabled = !isLoading
                 ) {
                     if (isLoading) {
@@ -234,8 +233,7 @@ private fun RecentlyReadItem(
                     }
                 }
                 IconButton(
-                    onClick = onDeleteClick,
-                    modifier = Modifier.size(36.dp)
+                    onClick = onDeleteClick
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,

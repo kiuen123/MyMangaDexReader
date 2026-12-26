@@ -1,5 +1,11 @@
 package com.example.mymangadexreader.data.model
 
+import com.google.gson.TypeAdapter
+import com.google.gson.annotations.JsonAdapter
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import com.google.gson.stream.JsonWriter
+
 // ───── Manga list response ─────
 data class MangaListResponse(
     val result: String,
@@ -106,7 +112,8 @@ data class ChapterAttributes(
     val volume: String?,
     val translatedLanguage: String?,
     val pages: Int,
-    val publishAt: String?
+    val publishAt: String?,
+    val externalUrl: String? = null
 ) {
     fun getDisplayTitle(): String {
         val chNum = chapter?.let { "Ch.$it" } ?: ""
@@ -139,7 +146,27 @@ data class MangaStatusResponse(
     val statuses: Map<String, String>   // mangaId -> status code
 )
 
-data class SetStatusRequest(val status: String?)
+data class SetStatusRequest(
+    @field:JsonAdapter(ExplicitNullStringAdapter::class, nullSafe = false) val status: String?
+)
+
+/** Writes `null` where Gson would leave the field out: MangaDex removes a status only for `{"status":null}`. */
+class ExplicitNullStringAdapter : TypeAdapter<String?>() {
+    override fun write(writer: JsonWriter, value: String?) {
+        val serializeNulls = writer.serializeNulls
+        writer.serializeNulls = true
+        writer.value(value)
+        writer.serializeNulls = serializeNulls
+    }
+
+    override fun read(reader: JsonReader): String? {
+        if (reader.peek() == JsonToken.NULL) {
+            reader.nextNull()
+            return null
+        }
+        return reader.nextString()
+    }
+}
 
 data class SimpleResponse(val result: String)
 

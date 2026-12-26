@@ -41,6 +41,8 @@ import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +78,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import com.example.mymangadexreader.ui.viewmodel.CHAPTERS_PER_PAGE
 import com.example.mymangadexreader.ui.viewmodel.MangaDetailViewModel
+import com.example.mymangadexreader.ui.viewmodel.toChapterInfo
 import com.example.mymangadexreader.ui.viewmodel.RelatedMangaItem
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -338,11 +341,19 @@ fun MangaDetailScreen(
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 }
                 uiState.error != null -> {
-                    Text(
-                        text = uiState.error ?: "Lỗi không xác định",
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.align(Alignment.Center).padding(16.dp)
-                    )
+                    Column(
+                        modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = uiState.error ?: "Lỗi không xác định",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Button(onClick = { viewModel.loadManga(mangaId) }) {
+                            Text("Thử lại")
+                        }
+                    }
                 }
                 uiState.manga != null -> {
                     MangaDetailContent(
@@ -430,8 +441,13 @@ private fun MangaDetailContent(
     val context = LocalContext.current
     val downloadedMap by DownloadManager.downloadedChaptersFlow.collectAsStateWithLifecycle()
     val downloadingIds by DownloadManager.downloadingIdsFlow.collectAsStateWithLifecycle()
-    var isMultiSelectMode by remember { mutableStateOf(false) }
-    var selectedForDownload by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isMultiSelectMode by rememberSaveable { mutableStateOf(false) }
+    var selectedForDownload by rememberSaveable(
+        stateSaver = listSaver<Set<String>, String>(
+            save = { it.toList() },
+            restore = { it.toSet() }
+        )
+    ) { mutableStateOf(emptySet()) }
     var chapterContextMenuTarget by remember { mutableStateOf<ChapterData?>(null) }
 
     val coverRel = manga.relationships.firstOrNull { it.type == "cover_art" }
@@ -790,7 +806,7 @@ private fun MangaDetailContent(
                         val chapter = navChapters.firstOrNull { it.id == lastReadChapterId } ?: return@ContinueReadingCard
                         ChapterNavigationManager.setChapterList(
                             list = navChapters.map { c ->
-                                ChapterNavigationManager.ChapterInfo(c.id, c.attributes.getDisplayTitle())
+                                c.toChapterInfo()
                             },
                             clickedChapterId = chapter.id,
                             mangaId = manga.id,
@@ -832,8 +848,7 @@ private fun MangaDetailContent(
                             onClick = {
                                 isMultiSelectMode = !isMultiSelectMode
                                 if (!isMultiSelectMode) selectedForDownload = emptySet()
-                            },
-                            modifier = Modifier.size(34.dp)
+                            }
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Checklist,
@@ -844,7 +859,7 @@ private fun MangaDetailContent(
                         }
                     }
                     // Sort order toggle button
-                    IconButton(onClick = onToggleSort, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = onToggleSort) {
                         Icon(
                             imageVector = if (sortDescending) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
                             contentDescription = if (sortDescending) "Mới nhất trước" else "Cũ nhất trước",
@@ -854,8 +869,7 @@ private fun MangaDetailContent(
                     // Per-manga language picker
                     OutlinedButton(
                         onClick = onPickLanguage,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(selectedLanguageDisplay, style = MaterialTheme.typography.labelSmall)
                         Spacer(modifier = Modifier.width(4.dp))
@@ -1120,7 +1134,7 @@ private fun MangaDetailContent(
                         }
                         ChapterNavigationManager.setChapterList(
                             list = navChapters.map { c ->
-                                ChapterNavigationManager.ChapterInfo(c.id, c.attributes.getDisplayTitle())
+                                c.toChapterInfo()
                             },
                             clickedChapterId = chapter.id,
                             mangaId = manga.id,
@@ -1425,8 +1439,7 @@ private fun ChapterItem(
                 )
             } else {
                 IconButton(
-                    onClick = onDownloadClick,
-                    modifier = Modifier.size(36.dp)
+                    onClick = onDownloadClick
                 ) {
                     when {
                         isDownloading -> CircularProgressIndicator(

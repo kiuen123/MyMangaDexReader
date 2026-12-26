@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -51,6 +52,7 @@ import com.example.mymangadexreader.ui.viewmodel.MangaDemographic
 import com.example.mymangadexreader.ui.viewmodel.MangaOriginalLang
 import com.example.mymangadexreader.ui.viewmodel.MangaPubStatus
 import com.example.mymangadexreader.ui.viewmodel.MangaSortOption
+import com.example.mymangadexreader.ui.viewmodel.shouldAutoLoadMore
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,11 +121,11 @@ fun AllMangaTab(
         )
     }
 
-    val shouldLoadMore by remember(uiState.mangaList.size, uiState.hasMore, uiState.isLoadingMore) {
+    val shouldLoadMore by remember(uiState.mangaList.size, uiState.hasMore, uiState.isLoadingMore, uiState.loadMoreFailed) {
         derivedStateOf {
             val totalItems = uiState.mangaList.size
             val visibleItems = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            visibleItems >= totalItems - 4 && totalItems > 0 && uiState.hasMore && !uiState.isLoadingMore
+            shouldAutoLoadMore(totalItems, visibleItems, uiState.hasMore, uiState.isLoadingMore, uiState.loadMoreFailed)
         }
     }
 
@@ -470,6 +472,13 @@ fun AllMangaTab(
                                 Button(onClick = viewModel::retry) { Text("Thử lại") }
                             }
                         }
+                        uiState.mangaList.isEmpty() -> {
+                            Text(
+                                text = "Không tìm thấy truyện nào phù hợp.",
+                                modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         else -> {
                             LazyVerticalGrid(
                                 columns = GridCells.Adaptive(minSize = 150.dp),
@@ -486,12 +495,29 @@ fun AllMangaTab(
                                     )
                                 }
                                 if (uiState.isLoadingMore) {
-                                    item {
+                                    item(span = { GridItemSpan(maxLineSpan) }) {
                                         Box(
                                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                                        }
+                                    }
+                                } else if (uiState.loadMoreFailed) {
+                                    item(span = { GridItemSpan(maxLineSpan) }) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = uiState.error ?: "Không thể tải thêm truyện",
+                                                color = MaterialTheme.colorScheme.error,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            Button(onClick = viewModel::retryLoadMore) {
+                                                Text("Thử lại")
+                                            }
                                         }
                                     }
                                 }

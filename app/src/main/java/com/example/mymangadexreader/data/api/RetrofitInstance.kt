@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.example.mymangadexreader.BuildConfig
+import com.example.mymangadexreader.data.PendingReadSync
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,6 +77,7 @@ object TokenManager {
             savedPassword = null
         }
         _isLoggedInFlow.value = accessToken != null
+        PendingReadSync.init(context)
     }
 
     private fun createEncryptedPrefs(context: Context): SharedPreferences? {
@@ -163,6 +165,7 @@ object TokenManager {
             ?.remove(KEY_PASSWORD)
             ?.remove(KEY_REMEMBER)
             ?.apply()
+        PendingReadSync.clear()
     }
 }
 

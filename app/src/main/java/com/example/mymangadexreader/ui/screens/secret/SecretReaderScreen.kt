@@ -44,6 +44,7 @@ import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.reader.PageReadingMode
 import com.example.mymangadexreader.ui.reader.ReaderSettingSwitchRow
+import com.example.mymangadexreader.ui.reader.ReaderWindowEffect
 import com.example.mymangadexreader.ui.reader.ReaderSettingsBottomSheet
 import com.example.mymangadexreader.ui.reader.ScrollReadingMode
 import com.example.mymangadexreader.ui.reader.rememberGalleryPermission
@@ -77,27 +78,7 @@ fun SecretReaderScreen(
         viewModel.loadGallery(galleryId, initialPage)
     }
 
-    DisposableEffect(uiState.keepScreenOn, view) {
-        view.keepScreenOn = uiState.keepScreenOn
-        onDispose { view.keepScreenOn = false }
-    }
-
-    DisposableEffect(uiState.readerBrightness, context) {
-        val window = (context as? Activity)?.window
-        val originalBrightness = window?.attributes?.screenBrightness ?: -1f
-        if (window != null) {
-            val lp = window.attributes
-            lp.screenBrightness = uiState.readerBrightness
-            window.attributes = lp
-        }
-        onDispose {
-            if (window != null) {
-                val lp = window.attributes
-                lp.screenBrightness = originalBrightness
-                window.attributes = lp
-            }
-        }
-    }
+    ReaderWindowEffect(brightness = uiState.readerBrightness, keepScreenOn = uiState.keepScreenOn)
 
     DisposableEffect(uiState.showControls, view) {
         val window = (context as? Activity)?.window
@@ -468,7 +449,7 @@ fun SecretReaderScreen(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(28.dp)
+                                    .height(48.dp)
                             )
                         }
                     }

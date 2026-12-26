@@ -6,6 +6,8 @@ import com.example.mymangadexreader.data.ChapterNavigationManager
 import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.ReadingHistoryEntry
 import com.example.mymangadexreader.data.ReadingHistoryManager
+import com.example.mymangadexreader.data.chapterNumberFromTitle
+import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +17,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/** Keeps what the reader needs to skip the same chapter from another scanlation group. */
+internal fun ChapterData.toChapterInfo() = ChapterNavigationManager.ChapterInfo(
+    id = id,
+    title = attributes.getDisplayTitle(),
+    number = attributes.chapter,
+    groupIds = relationships.filter { it.type == "scanlation_group" }.map { it.id }
+)
 
 class RecentlyReadViewModel : ViewModel() {
     private val _searchQuery = MutableStateFlow("")
@@ -60,9 +70,7 @@ class RecentlyReadViewModel : ViewModel() {
                 if (result is Result.Success) {
                     val sortedChapters = result.data.data
                         .sortedBy { it.attributes.chapter?.toFloatOrNull() ?: Float.MAX_VALUE }
-                    val chapterInfos = sortedChapters.map {
-                        ChapterNavigationManager.ChapterInfo(it.id, it.attributes.getDisplayTitle())
-                    }
+                    val chapterInfos = sortedChapters.map { it.toChapterInfo() }
                     ChapterNavigationManager.setChapterList(
                         list = chapterInfos,
                         clickedChapterId = entry.chapterId,
@@ -71,7 +79,11 @@ class RecentlyReadViewModel : ViewModel() {
                     )
                 } else if (ChapterNavigationManager.currentMangaId != entry.mangaId) {
                     ChapterNavigationManager.setChapterList(
-                        list = listOf(ChapterNavigationManager.ChapterInfo(entry.chapterId, entry.chapterTitle)),
+                        list = listOf(
+                            ChapterNavigationManager.ChapterInfo(
+                                entry.chapterId, entry.chapterTitle, chapterNumberFromTitle(entry.chapterTitle)
+                            )
+                        ),
                         clickedChapterId = entry.chapterId,
                         mangaId = entry.mangaId,
                         mangaTitle = entry.mangaTitle

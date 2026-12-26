@@ -44,15 +44,17 @@ private fun safeMode(raw: String): ReadingMode =
 private fun safeDir(raw: String): ReadingDirection =
     ReadingDirection.entries.firstOrNull { it.name == raw } ?: ReadingDirection.LTR
 
+/** True when a rotated screen asks again for the gallery that is already open or loading, to keep its current page. */
+internal fun SecretReaderUiState.alreadyShows(galleryId: Long): Boolean =
+    this.galleryId == galleryId && (isLoading || pages.isNotEmpty())
+
 class SecretReaderViewModel : ViewModel() {
 
     private val _uiState = MutableStateFlow(SecretReaderUiState())
     val uiState: StateFlow<SecretReaderUiState> = _uiState.asStateFlow()
 
     fun loadGallery(galleryId: Long, initialPage: Int = -1) {
-        if (_uiState.value.galleryId == galleryId && _uiState.value.pages.isNotEmpty() && initialPage < 0) {
-            return
-        }
+        if (_uiState.value.alreadyShows(galleryId)) return
         _uiState.value = _uiState.value.copy(
             galleryId = galleryId,
             isLoading = true,

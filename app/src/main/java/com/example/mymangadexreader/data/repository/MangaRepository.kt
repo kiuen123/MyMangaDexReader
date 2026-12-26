@@ -1,8 +1,12 @@
 package com.example.mymangadexreader.data.repository
 
+import androidx.work.ExistingWorkPolicy
 import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.OfflineCacheManager
+import com.example.mymangadexreader.data.PendingRead
+import com.example.mymangadexreader.data.PendingReadSync
 import com.example.mymangadexreader.data.api.MangaDetailResponse
+import com.example.mymangadexreader.data.api.MangaDexApiService
 import com.example.mymangadexreader.data.api.RetrofitInstance
 import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.api.UpdateReadMarkersRequest
@@ -27,12 +31,17 @@ import com.example.mymangadexreader.data.model.SetStatusRequest
 import com.example.mymangadexreader.data.model.Tag
 import com.example.mymangadexreader.data.model.UpdateMdListRequest
 import com.example.mymangadexreader.data.model.UserResponse
+import com.example.mymangadexreader.data.shouldRetryReadMarkers
+import com.example.mymangadexreader.data.worker.ReadSyncWorker
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import retrofit2.Response
 
 const val AUTH_REQUIRED_MSG = "Vui lòng đăng nhập để sử dụng tính năng này"
 
@@ -52,11 +61,32 @@ sealed class Result<out T> {
 /** Other errors (rate limit, server down) say nothing about the token, so it must be kept for the next try. */
 internal fun isRefreshTokenRejected(httpCode: Int): Boolean = httpCode == 400 || httpCode == 401
 
+/**
+ * The server sorts only within one [pages] entry, so several of them need one order for the whole list.
+ * It gives no date for the latest chapter; the last change of the manga is the closest there is.
+ */
+internal fun mergeMangaPages(pages: List<List<MangaData>>): List<MangaData> {
+    val merged = pages.flatten().distinctBy { it.id }
+    return if (pages.size > 1) merged.sortedByDescending { it.attributes.updatedAt ?: "" } else merged
+}
+
+/** For manga the user did not pick: looking them up by id returns every rating, also those the filter excludes. */
+internal fun List<MangaData>.withinContentFilter(
+    allowed: Set<String> = AppPreferences.contentRatings
+): List<MangaData> = filter { it.attributes.contentRating == null || it.attributes.contentRating in allowed }
+
 object MangaRepository {
 
     private val authApi = RetrofitInstance.authApiService
-    private val api = RetrofitInstance.mangaDexApiService
+
+    /** Only tests replace it, to talk to a local server. */
+    internal var api: MangaDexApiService = RetrofitInstance.mangaDexApiService
+
     private val authMutex = Mutex()
+
+    /** Marks reach the server in order, and no list of marks is fetched while one is on its way. */
+    private val readMarkerMutex = Mutex()
+
     @Volatile
     private var cachedTags: List<Tag>? = null
 
@@ -96,7 +126,10 @@ object MangaRepository {
                 val body = response.body()!!
                 TokenManager.accessToken = body.accessToken
                 TokenManager.refreshToken = body.refreshToken
+                val previousUser = TokenManager.savedUsername
+                if (previousUser != null && !previousUser.equals(username, ignoreCase = true)) PendingReadSync.clear()
                 TokenManager.saveCredentials(username, password, remember)
+                PendingReadSync.scheduleIfPending(ExistingWorkPolicy.KEEP)
                 Result.Success(Unit)
             } else {
                 Result.Error("Đăng nhập thất bại: ${response.code()} ${response.message()}")
@@ -259,43 +292,72 @@ object MangaRepository {
         }
     }
 
-    suspend fun markChapterReadOnServer(mangaId: String, chapterId: String): Result<Unit> = withContext(Dispatchers.IO) {
-        if (!AppPreferences.syncReadingMarkers) return@withContext Result.Success(Unit)
-        if (!requireAuthenticated()) return@withContext Result.Success(Unit)
-        try {
-            val response = api.updateMangaReadMarkers(
-                mangaId = mangaId,
-                body = UpdateReadMarkersRequest(chapterIdsRead = listOf(chapterId))
-            )
-            if (response.isSuccessful) Result.Success(Unit)
-            else Result.Error("Error: ${response.code()}")
-        } catch (e: Exception) {
-            Result.Error(e.localizedMessage ?: "Network error")
-        }
-    }
+    suspend fun markChapterReadOnServer(mangaId: String, chapterId: String): Result<Unit> =
+        updateMangaReadMarkersBatch(mangaId, readIds = listOf(chapterId))
 
+    /** Marks that do not reach the server stay in [PendingReadSync] and are sent later by [ReadSyncWorker]. */
     suspend fun updateMangaReadMarkersBatch(
         mangaId: String,
         readIds: List<String> = emptyList(),
         unreadIds: List<String> = emptyList()
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (!AppPreferences.syncReadingMarkers || !requireAuthenticated()) {
-            return@withContext Result.Success(Unit)
+    ): Result<Unit> {
+        if (readIds.isEmpty() && unreadIds.isEmpty()) return Result.Success(Unit)
+        if (!AppPreferences.syncReadingMarkers || !hasSession()) {
+            // An older mark must not be sent later on: it no longer matches what the user chose here.
+            PendingReadSync.forget(readIds + unreadIds)
+            return Result.Success(Unit)
         }
-        if (readIds.isEmpty() && unreadIds.isEmpty()) return@withContext Result.Success(Unit)
-        try {
-            val response = api.updateMangaReadMarkers(
-                mangaId = mangaId,
-                body = UpdateReadMarkersRequest(
-                    chapterIdsRead = readIds.takeIf { it.isNotEmpty() },
-                    chapterIdsUnread = unreadIds.takeIf { it.isNotEmpty() }
+        // Recorded before anything suspends, so that marks keep the order in which they were made.
+        val marks = PendingReadSync.record(mangaId, readIds, unreadIds)
+        return try {
+            withContext(Dispatchers.IO) {
+                if (requireAuthenticated()) sendReadMarkers(mangaId, marks) else Result.Error(AUTH_REQUIRED_MSG)
+            }
+        } finally {
+            // Also when the caller was cancelled, e.g. because the reader was closed.
+            if (PendingReadSync.stillPending(marks).isNotEmpty()) {
+                PendingReadSync.scheduleIfPending(ExistingWorkPolicy.REPLACE)
+            }
+        }
+    }
+
+    private suspend fun sendReadMarkers(mangaId: String, marks: Map<String, PendingRead>): Result<Unit> =
+        readMarkerMutex.withLock {
+            val current = PendingReadSync.stillPending(marks)
+            if (current.isEmpty()) return@withLock Result.Success(Unit)
+            val (read, unread) = current.keys.partition { current.getValue(it).read }
+            try {
+                val response = api.updateMangaReadMarkers(
+                    mangaId = mangaId,
+                    body = UpdateReadMarkersRequest(
+                        chapterIdsRead = read.takeIf { it.isNotEmpty() },
+                        chapterIdsUnread = unread.takeIf { it.isNotEmpty() }
+                    )
                 )
-            )
-            if (response.isSuccessful) Result.Success(Unit)
-            else Result.Error("Error: ${response.code()}")
-        } catch (e: Exception) {
-            Result.Error(e.localizedMessage ?: "Network error")
+                if (response.isSuccessful || !shouldRetryReadMarkers(response.code())) PendingReadSync.settle(current)
+                if (response.isSuccessful) Result.Success(Unit)
+                else Result.Error("Error: ${response.code()}", code = response.code())
+            } catch (e: IOException) {
+                Result.Error(e.localizedMessage ?: "Network error")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The server answered, only its answer could not be read: sending again would not help.
+                PendingReadSync.settle(current)
+                Result.Error(e.localizedMessage ?: "Network error")
+            }
         }
+
+    /** False when marks are left that are worth another try. */
+    internal suspend fun flushPendingReadMarkers(): Boolean = withContext(Dispatchers.IO) {
+        val pending = PendingReadSync.snapshot()
+        if (pending.isEmpty() || !AppPreferences.syncReadingMarkers) return@withContext true
+        // Without a session only a new login helps, and that schedules the work again.
+        if (!requireAuthenticated()) return@withContext !hasSession()
+        pending.entries.groupBy({ it.value.mangaId }, { it.toPair() }).forEach { (mangaId, marks) ->
+            sendReadMarkers(mangaId, marks.toMap())
+        }
+        PendingReadSync.stillPending(pending).isEmpty()
     }
 
     suspend fun getMangaChapters(mangaId: String, language: String? = null): Result<ChapterListResponse> = withContext(Dispatchers.IO) {
@@ -379,11 +441,12 @@ object MangaRepository {
     suspend fun getUserLists(): Result<MdListResponse> = withContext(Dispatchers.IO) {
         if (!requireAuthenticated()) return@withContext Result.Error(AUTH_REQUIRED_MSG)
         try {
-            val response = api.getUserLists()
-            if (response.isSuccessful && response.body() != null) {
-                Result.Success(response.body()!!)
-            } else {
-                Result.Error("Error: ${response.code()} ${response.message()}")
+            when (val lists = fetchAllPages({ api.getUserLists(limit = 100, offset = it) }, { it.data }, { it.total })) {
+                is Result.Success -> Result.Success(
+                    MdListResponse("ok", lists.data, limit = lists.data.size, offset = 0, total = lists.data.size)
+                )
+                is Result.Error -> lists
+                is Result.Loading -> lists
             }
         } catch (e: Exception) {
             Result.Error(e.localizedMessage ?: "Network error")
@@ -405,20 +468,16 @@ object MangaRepository {
         }
         try {
             val distinctIds = ids.distinct()
-            val allManga = mutableListOf<com.example.mymangadexreader.data.model.MangaData>()
+            val pages = mutableListOf<List<MangaData>>()
             for (chunk in distinctIds.chunked(100)) {
                 val response = api.getMangaByIds(ids = chunk, order = orderMap)
                 if (response.isSuccessful && response.body() != null) {
-                    allManga.addAll(response.body()!!.data)
+                    pages.add(response.body()!!.data)
                 } else {
                     return@withContext Result.Error("Error: ${response.code()} ${response.message()}")
                 }
             }
-            val sortedManga = if (orderByLatestUpdate && distinctIds.size > 100) {
-                allManga.sortedByDescending { it.attributes.updatedAt ?: "" }
-            } else {
-                allManga
-            }
+            val sortedManga = mergeMangaPages(pages)
             Result.Success(
                 MangaListResponse(
                     result = "ok",
@@ -727,11 +786,13 @@ object MangaRepository {
     suspend fun getMangaReadMarkers(mangaId: String): Result<List<String>> = withContext(Dispatchers.IO) {
         if (!requireAuthenticated()) return@withContext Result.Error(AUTH_REQUIRED_MSG)
         try {
-            val response = api.getMangaReadMarkers(mangaId)
-            if (response.isSuccessful && response.body() != null) {
-                Result.Success(response.body()!!.data)
-            } else {
-                Result.Error("Error: ${response.code()} ${response.message()}")
+            readMarkerMutex.withLock {
+                val response = api.getMangaReadMarkers(mangaId)
+                if (response.isSuccessful && response.body() != null) {
+                    Result.Success(PendingReadSync.withoutPendingUnread(response.body()!!.data))
+                } else {
+                    Result.Error("Error: ${response.code()} ${response.message()}")
+                }
             }
         } catch (e: Exception) {
             Result.Error(e.localizedMessage ?: "Network error")
@@ -922,7 +983,7 @@ object MangaRepository {
     suspend fun getFollowedManga(): Result<List<MangaData>> = withContext(Dispatchers.IO) {
         if (!requireAuthenticated()) return@withContext Result.Error(AUTH_REQUIRED_MSG)
         try {
-            val all = mutableListOf<MangaData>()
+            val pages = mutableListOf<List<MangaData>>()
             var offset = 0
             var total = Int.MAX_VALUE
             while (offset < total) {
@@ -930,14 +991,14 @@ object MangaRepository {
                 if (res.isSuccessful && res.body() != null) {
                     val body = res.body()!!
                     total = body.total
-                    all.addAll(body.data)
-                    offset += body.data.size
                     if (body.data.isEmpty()) break
+                    pages.add(body.data)
+                    offset += body.data.size
                 } else {
                     return@withContext Result.Error("Error: ${res.code()} ${res.message()}")
                 }
             }
-            Result.Success(all)
+            Result.Success(mergeMangaPages(pages))
         } catch (e: Exception) {
             Result.Error(e.localizedMessage ?: "Network error")
         }
@@ -946,9 +1007,7 @@ object MangaRepository {
     suspend fun getFollowedLists(): Result<List<MdListData>> = withContext(Dispatchers.IO) {
         if (!requireAuthenticated()) return@withContext Result.Error(AUTH_REQUIRED_MSG)
         try {
-            val res = api.getFollowedLists()
-            if (res.isSuccessful && res.body() != null) Result.Success(res.body()!!.data)
-            else Result.Error("Error: ${res.code()} ${res.message()}")
+            fetchAllPages({ api.getFollowedLists(limit = 100, offset = it) }, { it.data }, { it.total })
         } catch (e: Exception) {
             Result.Error(e.localizedMessage ?: "Network error")
         }
@@ -979,9 +1038,7 @@ object MangaRepository {
     suspend fun getFollowedGroups(): Result<List<ScanlationGroupData>> = withContext(Dispatchers.IO) {
         if (!requireAuthenticated()) return@withContext Result.Error(AUTH_REQUIRED_MSG)
         try {
-            val res = api.getFollowedGroups()
-            if (res.isSuccessful && res.body() != null) Result.Success(res.body()!!.data)
-            else Result.Error("Error: ${res.code()} ${res.message()}")
+            fetchAllPages({ api.getFollowedGroups(limit = 100, offset = it) }, { it.data }, { it.total })
         } catch (e: Exception) {
             Result.Error(e.localizedMessage ?: "Network error")
         }
@@ -1023,14 +1080,16 @@ object MangaRepository {
         if (mangaIds.isEmpty()) return@withContext Result.Success(emptyMap())
         if (!requireAuthenticated()) return@withContext Result.Error(AUTH_REQUIRED_MSG)
         try {
-            val merged = mutableMapOf<String, List<String>>()
-            for (chunk in mangaIds.distinct().chunked(100)) {
-                val res = api.getBatchMangaReadMarkers(chunk, grouped = true)
-                if (res.isSuccessful && res.body() != null) {
-                    merged.putAll(BatchReadMarkersParser.parseGrouped(res.body()!!.data))
+            readMarkerMutex.withLock {
+                val merged = mutableMapOf<String, List<String>>()
+                for (chunk in mangaIds.distinct().chunked(100)) {
+                    val res = api.getBatchMangaReadMarkers(chunk, grouped = true)
+                    if (res.isSuccessful && res.body() != null) {
+                        merged.putAll(BatchReadMarkersParser.parseGrouped(res.body()!!.data))
+                    }
                 }
+                Result.Success(merged.mapValues { PendingReadSync.withoutPendingUnread(it.value) })
             }
-            Result.Success(merged)
         } catch (e: Exception) {
             Result.Error(e.localizedMessage ?: "Network error")
         }
@@ -1069,6 +1128,28 @@ object MangaRepository {
             Result.Error(e.localizedMessage ?: "Network error")
         }
     }
+
+    private suspend fun <R, T> fetchAllPages(
+        request: suspend (offset: Int) -> Response<R>,
+        items: (R) -> List<T>,
+        total: (R) -> Int
+    ): Result<List<T>> {
+        val all = mutableListOf<T>()
+        while (true) {
+            val response = request(all.size)
+            val body = response.body()
+            if (!response.isSuccessful || body == null) {
+                return Result.Error("Error: ${response.code()} ${response.message()}")
+            }
+            val page = items(body)
+            all.addAll(page)
+            if (page.isEmpty() || all.size >= total(body)) return Result.Success(all.distinct())
+        }
+    }
+
+    /** Also true offline, while the saved login has not been exchanged for a token yet. */
+    private fun hasSession(): Boolean =
+        TokenManager.isLoggedIn() || TokenManager.refreshToken != null || TokenManager.hasSavedCredentials()
 
     private suspend fun requireAuthenticated(): Boolean {
         ensureAuthenticated()

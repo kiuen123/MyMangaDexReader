@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.example.mymangadexreader.data.local.AppDatabase
 import com.example.mymangadexreader.data.local.DownloadedChapterEntity
+import com.example.mymangadexreader.data.model.MangaData
 import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +50,24 @@ data class DownloadedChapterInfo(
     val totalBytes: Long,
     val downloadedAt: Long = System.currentTimeMillis()
 )
+
+private val CHAPTER_NUMBER = Regex("""^\s*Ch\.(\S+)""")
+
+/** Downloads store only the display title ("Ch.10.5 Vol.2 – ..."). Null for a chapter without a number. */
+internal fun chapterNumberFromTitle(title: String): String? = CHAPTER_NUMBER.find(title)?.groupValues?.get(1)
+
+/** Downloaded chapters of the same manga as [opened], first chapter first; unnumbered ones go last. */
+internal fun offlineChapterList(
+    opened: DownloadedChapterInfo,
+    downloads: Collection<DownloadedChapterInfo>
+): List<ChapterNavigationManager.ChapterInfo> {
+    val sameManga = downloads.filter { it.mangaId == opened.mangaId && it.mangaId.isNotBlank() }
+    return (sameManga + opened).distinctBy { it.chapterId }
+        .map {
+            ChapterNavigationManager.ChapterInfo(it.chapterId, it.chapterTitle, chapterNumberFromTitle(it.chapterTitle))
+        }
+        .sortedBy { it.number?.toFloatOrNull() ?: Float.MAX_VALUE }
+}
 
 /** Runs database writes one at a time in submission order, so an older state never overwrites a newer one. */
 internal class OrderedWrites(scope: CoroutineScope) {
@@ -273,6 +292,49 @@ object DownloadManager {
             ?: return null
         if (files.isEmpty() || files.size < info.pageCount) return null
         return files.map { Uri.fromFile(it).toString() }
+    }
+
+    /** The last chapter list that came from downloads, to tell it from one loaded online. */
+    private var offlineList: List<ChapterNavigationManager.ChapterInfo>? = null
+
+    /** Call before opening a downloaded chapter: sets up next/previous chapter and the reading history. */
+    suspend fun prepareToRead(info: DownloadedChapterInfo) {
+        prepareToRead(
+            info = info,
+            downloads = _downloadedChapters.value.values,
+            manga = OfflineCacheManager.getCachedMangaDetail(info.mangaId)?.data
+        )
+    }
+
+    internal fun prepareToRead(info: DownloadedChapterInfo, downloads: Collection<DownloadedChapterInfo>, manga: MangaData?) {
+        val mangaId = info.mangaId.takeIf { it.isNotBlank() }
+        val mangaTitle = info.mangaTitle.ifBlank { manga?.attributes?.getTitle().orEmpty() }
+        val loaded = ChapterNavigationManager.snapshot()
+        // A single chapter is only a placeholder that the reader or the history made while offline.
+        val keepLoaded = mangaId != null && loaded.mangaId == mangaId && loaded.chapters.size > 1 &&
+            loaded.chapters != offlineList && loaded.chapters.any { it.id == info.chapterId }
+        val chapters = if (keepLoaded) loaded.chapters else offlineChapterList(info, downloads).also { offlineList = it }
+        ChapterNavigationManager.setChapterList(
+            list = chapters,
+            clickedChapterId = info.chapterId,
+            mangaId = mangaId,
+            mangaTitle = mangaTitle,
+            mangaTags = manga?.genreNames().orEmpty()
+        )
+
+        if (mangaId == null) return
+        val previous = ReadingHistoryManager.entriesFlow.value.firstOrNull { it.mangaId == mangaId }
+        ReadingHistoryManager.saveEntry(
+            ReadingHistoryEntry(
+                mangaId = mangaId,
+                mangaTitle = mangaTitle,
+                coverUrl = manga?.coverUrl() ?: previous?.coverUrl,
+                chapterId = info.chapterId,
+                chapterTitle = info.chapterTitle,
+                currentPage = ReadingHistoryManager.getSavedPage(info.chapterId),
+                totalPages = info.pageCount
+            )
+        )
     }
 
     fun deleteChapter(chapterId: String) {
