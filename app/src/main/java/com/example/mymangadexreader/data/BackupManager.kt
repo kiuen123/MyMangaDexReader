@@ -8,7 +8,10 @@ import com.example.mymangadexreader.data.local.ReadingStatsSessionEntity
 import com.example.mymangadexreader.ui.theme.ThemePreference
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 data class BackupPreferencesData(
     val readingMode: String = "SCROLL",
@@ -139,7 +142,8 @@ object BackupManager {
                         db.mangaReaderSettingsDao().upsertAll(payload.mangaReaderSettings)
                     }
                     if (payload.readingStatsSessions.isNotEmpty()) {
-                        db.readingStatsDao().insertAll(payload.readingStatsSessions)
+                        val dao = db.readingStatsDao()
+                        dao.insertAll(sessionsToRestore(dao.getAll(), payload.readingStatsSessions))
                     }
                 }
             }
@@ -150,23 +154,24 @@ object BackupManager {
         }
     }
 
-    fun exportToUri(context: Context, uri: Uri): Result<Unit> {
-        return try {
+    // NonCancellable: leaving the screen must not leave a half-written file or a half-restored backup.
+    suspend fun exportToUri(context: Context, uri: Uri): Result<Unit> = withContext(NonCancellable + Dispatchers.IO) {
+        try {
             val json = exportToJson(context)
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
-            } ?: return Result.failure(IllegalStateException("Không thể ghi tệp"))
+            } ?: return@withContext Result.failure(IllegalStateException("Không thể ghi tệp"))
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    fun importFromUri(context: Context, uri: Uri): Result<Int> {
-        return try {
+    suspend fun importFromUri(context: Context, uri: Uri): Result<Int> = withContext(NonCancellable + Dispatchers.IO) {
+        try {
             val json = context.contentResolver.openInputStream(uri)?.use { input ->
                 input.bufferedReader(Charsets.UTF_8).readText()
-            } ?: return Result.failure(IllegalStateException("Không thể đọc tệp"))
+            } ?: return@withContext Result.failure(IllegalStateException("Không thể đọc tệp"))
             importFromJson(json, context)
         } catch (e: Exception) {
             Result.failure(e)

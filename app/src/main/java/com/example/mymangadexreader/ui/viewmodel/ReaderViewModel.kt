@@ -59,6 +59,10 @@ private inline fun <reified T : Enum<T>> safeEnumValue(name: String, default: T)
     }
 }
 
+/** True when a rotated screen asks again for the chapter this state is already showing or loading. */
+internal fun ReaderUiState.alreadyShows(chapterId: String): Boolean =
+    this.chapterId == chapterId && (isLoading || pages.isNotEmpty())
+
 class ReaderViewModel : ViewModel() {
 
     private val _uiState = MutableStateFlow(ReaderUiState())
@@ -67,19 +71,30 @@ class ReaderViewModel : ViewModel() {
     private var cachedAtHome: AtHomeResponse? = null
     private var completedOfflineChapterId: String? = null
     private var preloadedNextForChapterId: String? = null
-    private var sessionStartMillis: Long = 0L
+    private val readingTimer = ReadingTimer()
+    private var navigation = ChapterNavigationManager.snapshot()
     private var sessionChapterId: String? = null
 
     fun loadChapter(chapterId: String, chapterTitle: String) {
+        if (_uiState.value.chapterId == chapterId) {
+            // Another manga may have been read on top of this reader in the meantime.
+            ChapterNavigationManager.restore(navigation)
+        }
+        if (_uiState.value.alreadyShows(chapterId)) return
         recordActiveReadingSession()
         cleanupCompletedOfflineChapterIfNeeded(nextChapterId = chapterId)
-        sessionStartMillis = System.currentTimeMillis()
+        readingTimer.start()
         sessionChapterId = chapterId
         val prevState = _uiState.value
-        ChapterNavigationManager.setCurrentChapter(chapterId)
-        val next = ChapterNavigationManager.nextChapter
-        val prev = ChapterNavigationManager.prevChapter
-        val mangaId = ChapterNavigationManager.currentMangaId
+        ChapterNavigationManager.setCurrentChapter(
+            chapterId,
+            downloaded = DownloadManager.downloadedChaptersFlow.value[chapterId]
+        )
+        navigation = ChapterNavigationManager.snapshot()
+        val next = navigation.nextChapter
+        val prev = navigation.prevChapter
+        val mangaId = navigation.mangaId
+        if (mangaId != null) ReadingHistoryManager.moveToChapter(mangaId, chapterId, chapterTitle)
         cachedAtHome = null
         preloadedNextForChapterId = null
 
@@ -203,7 +218,7 @@ class ReaderViewModel : ViewModel() {
         val progress = (currentPage + 1).toFloat() / totalPages.toFloat()
         if (progress < 0.8f) return
         if (preloadedNextForChapterId == chapterId) return
-        val nextId = ChapterNavigationManager.nextChapter?.id ?: return
+        val nextId = navigation.nextChapter?.id ?: return
         preloadedNextForChapterId = chapterId
 
         viewModelScope.launch {
@@ -245,19 +260,20 @@ class ReaderViewModel : ViewModel() {
 
     private fun recordActiveReadingSession() {
         val chId = sessionChapterId ?: return
-        val start = sessionStartMillis
-        if (start <= 0L) return
-        val elapsedSeconds = (System.currentTimeMillis() - start) / 1000L
-        sessionStartMillis = 0L
+        val elapsedSeconds = readingTimer.stop()
         sessionChapterId = null
         ReadingStatsManager.recordSession(
-            mangaId = ChapterNavigationManager.currentMangaId ?: "",
-            mangaTitle = ChapterNavigationManager.currentMangaTitle ?: _uiState.value.chapterTitle,
+            mangaId = navigation.mangaId ?: "",
+            mangaTitle = navigation.mangaTitle ?: _uiState.value.chapterTitle,
             chapterId = chId,
             durationSeconds = elapsedSeconds,
-            tags = ChapterNavigationManager.currentMangaTags
+            tags = navigation.mangaTags
         )
     }
+
+    fun onReaderVisible() = readingTimer.onVisible()
+
+    fun onReaderHidden() = readingTimer.onHidden()
 
     override fun onCleared() {
         super.onCleared()
@@ -298,7 +314,7 @@ class ReaderViewModel : ViewModel() {
     }
 
     fun togglePerMangaSettings() {
-        val mangaId = ChapterNavigationManager.currentMangaId ?: return
+        val mangaId = navigation.mangaId ?: return
         val next = !_uiState.value.perMangaSettingsEnabled
         _uiState.value = _uiState.value.copy(perMangaSettingsEnabled = next)
         viewModelScope.launch {
@@ -338,7 +354,7 @@ class ReaderViewModel : ViewModel() {
             readingMode = newMode,
             autoScrollEnabled = false
         )
-        val mangaId = ChapterNavigationManager.currentMangaId
+        val mangaId = navigation.mangaId
         if (_uiState.value.perMangaSettingsEnabled && mangaId != null) {
             persistPerMangaSettings(mangaId)
         } else {
@@ -350,7 +366,7 @@ class ReaderViewModel : ViewModel() {
         val newDir = if (_uiState.value.readingDirection == ReadingDirection.LTR)
             ReadingDirection.RTL else ReadingDirection.LTR
         _uiState.value = _uiState.value.copy(readingDirection = newDir)
-        val mangaId = ChapterNavigationManager.currentMangaId
+        val mangaId = navigation.mangaId
         if (_uiState.value.perMangaSettingsEnabled && mangaId != null) {
             persistPerMangaSettings(mangaId)
         } else {
@@ -361,7 +377,7 @@ class ReaderViewModel : ViewModel() {
     fun toggleDoublePageSpread() {
         val newValue = !_uiState.value.doublePageSpread
         _uiState.value = _uiState.value.copy(doublePageSpread = newValue)
-        val mangaId = ChapterNavigationManager.currentMangaId
+        val mangaId = navigation.mangaId
         if (_uiState.value.perMangaSettingsEnabled && mangaId != null) {
             persistPerMangaSettings(mangaId)
         } else {
@@ -372,7 +388,7 @@ class ReaderViewModel : ViewModel() {
     fun toggleAutoCropBorders() {
         val newValue = !_uiState.value.autoCropBorders
         _uiState.value = _uiState.value.copy(autoCropBorders = newValue)
-        val mangaId = ChapterNavigationManager.currentMangaId
+        val mangaId = navigation.mangaId
         if (_uiState.value.perMangaSettingsEnabled && mangaId != null) {
             persistPerMangaSettings(mangaId)
         } else {

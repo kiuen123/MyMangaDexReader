@@ -11,6 +11,7 @@ import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MangaStatisticsData
 import com.example.mymangadexreader.data.model.ScanlationGroupData
 import com.example.mymangadexreader.data.model.Tag
+import com.example.mymangadexreader.data.model.MangaListResponse
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
 import kotlinx.coroutines.Job
@@ -84,7 +85,23 @@ data class HomeUiState(
             if (sortOption != MangaSortOption.FOLLOWED_COUNT) 1 else 0
 }
 
-class HomeViewModel : ViewModel() {
+private suspend fun discoverManga(query: String, offset: Int, state: HomeUiState): Result<MangaListResponse> =
+    MangaRepository.discoverManga(
+        query = query,
+        offset = offset,
+        statuses = state.selectedStatuses.map { it.apiValue }.toSet(),
+        includedTagIds = state.selectedTagIds,
+        excludedTagIds = state.excludedTagIds,
+        originalLanguages = state.selectedOriginalLanguages.map { it.apiValue }.toSet(),
+        demographics = state.selectedDemographics.map { it.apiValue }.toSet(),
+        sortKey = state.sortOption.apiKey
+    )
+
+class HomeViewModel(
+    private val fetchTags: suspend () -> Result<List<Tag>> = { MangaRepository.getMangaTags() },
+    private val discover: suspend (query: String, offset: Int, state: HomeUiState) -> Result<MangaListResponse> =
+        ::discoverManga
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -94,11 +111,12 @@ class HomeViewModel : ViewModel() {
 
     private var searchJob: Job? = null
     private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
     private var currentQuery: String = ""
 
     init {
         viewModelScope.launch {
-            val tagsResult = MangaRepository.getMangaTags()
+            val tagsResult = fetchTags()
             if (tagsResult is Result.Success) {
                 _uiState.value = _uiState.value.copy(availableTags = tagsResult.data)
             }
@@ -113,8 +131,9 @@ class HomeViewModel : ViewModel() {
 
     private fun loadInitial() {
         loadJob?.cancel()
+        loadMoreJob?.cancel()
         loadJob = viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            _uiState.value = _uiState.value.copy(isLoading = true, isLoadingMore = false, error = null)
             when (_uiState.value.searchMode) {
                 HomeSearchMode.MANGA -> fetchManga(reset = true)
                 HomeSearchMode.AUTHOR -> fetchAuthors()
@@ -158,16 +177,7 @@ class HomeViewModel : ViewModel() {
     private suspend fun fetchManga(reset: Boolean) {
         val state = _uiState.value
         val offset = if (reset) 0 else state.currentOffset
-        val result = MangaRepository.discoverManga(
-            query = currentQuery,
-            offset = offset,
-            statuses = state.selectedStatuses.map { it.apiValue }.toSet(),
-            includedTagIds = state.selectedTagIds,
-            excludedTagIds = state.excludedTagIds,
-            originalLanguages = state.selectedOriginalLanguages.map { it.apiValue }.toSet(),
-            demographics = state.selectedDemographics.map { it.apiValue }.toSet(),
-            sortKey = state.sortOption.apiKey
-        )
+        val result = discover(currentQuery, offset, state)
         when (result) {
             is Result.Success -> {
                 val fetched = result.data.data
@@ -288,7 +298,7 @@ class HomeViewModel : ViewModel() {
         if (_uiState.value.searchMode != HomeSearchMode.MANGA) return
         if (_uiState.value.isLoadingMore || !_uiState.value.hasMore || _uiState.value.isLoading) return
         _uiState.value = _uiState.value.copy(isLoadingMore = true)
-        viewModelScope.launch { fetchManga(reset = false) }
+        loadMoreJob = viewModelScope.launch { fetchManga(reset = false) }
     }
 
     fun selectSortOption(sortOption: MangaSortOption) {

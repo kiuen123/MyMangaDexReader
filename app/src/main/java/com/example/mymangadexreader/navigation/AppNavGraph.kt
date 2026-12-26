@@ -28,7 +28,6 @@ import com.example.mymangadexreader.ui.screens.secret.SecretDetailScreen
 import com.example.mymangadexreader.ui.screens.secret.SecretMainScreen
 import com.example.mymangadexreader.ui.screens.secret.SecretReaderScreen
 import com.example.mymangadexreader.ui.screens.secret.SecretTaggedScreen
-import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
@@ -52,24 +51,28 @@ object Routes {
     const val SECRET_TAGGED = "secret/tagged/{tagId}/{tagName}"
     const val SECRET_READER = "secret/reader/{galleryId}/{initialPage}"
 
+    /** Navigation percent-decodes path arguments itself, so destinations must not decode them again. */
+    private fun encodeArg(value: String): String =
+        URLEncoder.encode(value, StandardCharsets.UTF_8.toString()).replace("+", "%20")
+
     fun mangaDetail(mangaId: String) = "manga/$mangaId"
     fun authorManga(authorId: String, authorName: String): String {
-        val encoded = URLEncoder.encode(authorName, StandardCharsets.UTF_8.toString())
+        val encoded = encodeArg(authorName)
         return "author/$authorId/$encoded"
     }
     fun groupDetail(groupId: String, groupName: String): String {
-        val encoded = URLEncoder.encode(groupName, StandardCharsets.UTF_8.toString())
+        val encoded = encodeArg(groupName)
         return "group/$groupId/$encoded"
     }
     fun publicMdList(listId: String) = "public_list/$listId"
     fun reader(chapterId: String, chapterTitle: String): String {
-        val encoded = URLEncoder.encode(chapterTitle, StandardCharsets.UTF_8.toString())
+        val encoded = encodeArg(chapterTitle)
         return "reader/$chapterId/$encoded"
     }
 
     fun secretDetail(galleryId: Long) = "secret/detail/$galleryId"
     fun secretTagged(tagId: Long, tagName: String): String {
-        val encoded = URLEncoder.encode(tagName, StandardCharsets.UTF_8.toString())
+        val encoded = encodeArg(tagName)
         return "secret/tagged/$tagId/$encoded"
     }
     fun secretReader(galleryId: Long, initialPage: Int = -1) = "secret/reader/$galleryId/$initialPage"
@@ -234,8 +237,7 @@ fun AppNavGraph(
             )
         ) { backStackEntry ->
             val groupId = backStackEntry.arguments?.getString("groupId") ?: return@composable
-            val encodedName = backStackEntry.arguments?.getString("groupName") ?: ""
-            val groupName = URLDecoder.decode(encodedName, StandardCharsets.UTF_8.toString())
+            val groupName = backStackEntry.arguments?.getString("groupName") ?: ""
             GroupDetailScreen(
                 groupId = groupId,
                 groupName = groupName,
@@ -274,8 +276,7 @@ fun AppNavGraph(
             )
         ) { backStackEntry ->
             val authorId = backStackEntry.arguments?.getString("authorId") ?: return@composable
-            val encodedName = backStackEntry.arguments?.getString("authorName") ?: ""
-            val authorName = URLDecoder.decode(encodedName, StandardCharsets.UTF_8.toString())
+            val authorName = backStackEntry.arguments?.getString("authorName") ?: ""
             AuthorMangaScreen(
                 authorId = authorId,
                 authorName = authorName,
@@ -294,8 +295,7 @@ fun AppNavGraph(
             )
         ) { backStackEntry ->
             val chapterId = backStackEntry.arguments?.getString("chapterId") ?: return@composable
-            val chapterTitleEncoded = backStackEntry.arguments?.getString("chapterTitle") ?: ""
-            val chapterTitle = URLDecoder.decode(chapterTitleEncoded, StandardCharsets.UTF_8.toString())
+            val chapterTitle = backStackEntry.arguments?.getString("chapterTitle") ?: ""
             ReaderScreen(
                 chapterId = chapterId,
                 chapterTitle = chapterTitle,
@@ -366,8 +366,7 @@ fun AppNavGraph(
             ) { backStackEntry ->
                 if (!SecretModeManager.isUnlocked) return@composable
                 val tagId = backStackEntry.arguments?.getLong("tagId") ?: return@composable
-                val encoded = backStackEntry.arguments?.getString("tagName") ?: ""
-                val tagName = URLDecoder.decode(encoded, StandardCharsets.UTF_8.toString())
+                val tagName = backStackEntry.arguments?.getString("tagName") ?: ""
                 SecretTaggedScreen(
                     tagId = tagId,
                     tagName = tagName,

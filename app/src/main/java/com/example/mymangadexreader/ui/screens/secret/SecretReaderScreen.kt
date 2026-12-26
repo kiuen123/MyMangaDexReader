@@ -46,6 +46,7 @@ import com.example.mymangadexreader.ui.reader.PageReadingMode
 import com.example.mymangadexreader.ui.reader.ReaderSettingSwitchRow
 import com.example.mymangadexreader.ui.reader.ReaderSettingsBottomSheet
 import com.example.mymangadexreader.ui.reader.ScrollReadingMode
+import com.example.mymangadexreader.ui.reader.rememberGalleryPermission
 import com.example.mymangadexreader.ui.viewmodel.ReadingMode
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretReaderViewModel
 import kotlinx.coroutines.launch
@@ -70,6 +71,7 @@ fun SecretReaderScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showCloudflareDialog by remember { mutableStateOf(false) }
     var longPressedPage by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    val withGalleryPermission = rememberGalleryPermission()
 
     LaunchedEffect(galleryId, initialPage) {
         viewModel.loadGallery(galleryId, initialPage)
@@ -170,20 +172,22 @@ fun SecretReaderScreen(
                         FilledTonalButton(
                             onClick = {
                                 longPressedPage = null
-                                scope.launch {
-                                    val res = PageImageActionsHelper.savePageToGallery(
-                                        context = context,
-                                        imageUrl = pageUrl,
-                                        chapterTitle = "g_${uiState.galleryId}",
-                                        pageNumber = pageNum,
-                                        imageLoader = imageLoader,
-                                        filePrefix = "vault",
-                                        picturesSubdir = "PrivateVault"
-                                    )
-                                    snackbarHostState.showSnackbar(
-                                        if (res.isSuccess) "Đã lưu trang $pageNum"
-                                        else "Lưu thất bại: ${res.exceptionOrNull()?.localizedMessage}"
-                                    )
+                                withGalleryPermission {
+                                    scope.launch {
+                                        val res = PageImageActionsHelper.savePageToGallery(
+                                            context = context,
+                                            imageUrl = pageUrl,
+                                            chapterTitle = "g_${uiState.galleryId}",
+                                            pageNumber = pageNum,
+                                            imageLoader = imageLoader,
+                                            filePrefix = "vault",
+                                            picturesSubdir = "PrivateVault"
+                                        )
+                                        snackbarHostState.showSnackbar(
+                                            if (res.isSuccess) "Đã lưu trang $pageNum"
+                                            else "Lưu thất bại: ${res.exceptionOrNull()?.localizedMessage}"
+                                        )
+                                    }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()

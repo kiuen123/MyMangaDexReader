@@ -1,6 +1,7 @@
 package com.example.mymangadexreader
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -12,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +58,7 @@ import kotlinx.coroutines.launch
 class MainActivity : FragmentActivity() {
 
     private var isUnlockedState = mutableStateOf(true)
+    private var promptUnlockOnResume = false
     private var pendingListIdState = mutableStateOf<String?>(null)
     private var availableAppUpdateState = mutableStateOf<AppReleaseInfo?>(null)
     private var hasCheckedAppUpdate = false
@@ -129,14 +132,19 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            // Keeps the open screen while the lock screen replaces it.
+            val appStateHolder = rememberSaveableStateHolder()
+
             MyMangaDexReaderTheme(themeMode = themeMode) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     if (isUnlocked) {
                         val pendingListId by pendingListIdState
-                        AppNavGraph(
-                            pendingListId = pendingListId,
-                            onConsumePendingListId = { pendingListIdState.value = null }
-                        )
+                        appStateHolder.SaveableStateProvider("app") {
+                            AppNavGraph(
+                                pendingListId = pendingListId,
+                                onConsumePendingListId = { pendingListIdState.value = null }
+                            )
+                        }
                         availableUpdate?.let { release ->
                             AppUpdateDialog(
                                 release = release,
@@ -194,8 +202,20 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (promptUnlockOnResume) {
+            promptUnlockOnResume = false
+            promptBiometricUnlock()
+        }
+    }
+
     override fun onStop() {
         super.onStop()
+        if (shouldLockOnStop(AppPreferences.appLockEnabled, isUnlockedState.value, isChangingConfigurations)) {
+            isUnlockedState.value = false
+            promptUnlockOnResume = true
+        }
         if (SecretModeManager.isUnlocked &&
             SecretAuthManager.autoLockOnBackground &&
             !isChangingConfigurations &&
@@ -219,8 +239,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun promptBiometricUnlock() {
-        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val authenticators = appLockAuthenticators(Build.VERSION.SDK_INT)
         val manager = BiometricManager.from(this)
         if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
             isUnlockedState.value = true
@@ -244,4 +263,17 @@ class MainActivity : FragmentActivity() {
             .build()
         prompt.authenticate(info)
     }
+}
+
+internal fun shouldLockOnStop(lockEnabled: Boolean, unlocked: Boolean, changingConfigurations: Boolean): Boolean =
+    lockEnabled && unlocked && !changingConfigurations
+
+/** Android 9 and 10 reject BIOMETRIC_STRONG with DEVICE_CREDENTIAL, which would leave the app unlocked. */
+internal fun appLockAuthenticators(sdk: Int): Int {
+    val biometric = if (sdk == 28 || sdk == 29) {
+        BiometricManager.Authenticators.BIOMETRIC_WEAK
+    } else {
+        BiometricManager.Authenticators.BIOMETRIC_STRONG
+    }
+    return biometric or BiometricManager.Authenticators.DEVICE_CREDENTIAL
 }

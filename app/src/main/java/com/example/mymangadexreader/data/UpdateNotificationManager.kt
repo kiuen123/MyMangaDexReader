@@ -17,12 +17,18 @@ import com.example.mymangadexreader.R
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
+import com.example.mymangadexreader.data.repository.TrackedMangaItem
 import com.example.mymangadexreader.data.worker.ChapterDownloadWorker
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -38,6 +44,7 @@ object UpdateNotificationManager {
     private lateinit var prefs: SharedPreferences
     private val gson = Gson()
     private val checkMutex = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _unreadUpdatedIds = MutableStateFlow<Set<String>>(emptySet())
     val unreadUpdatedIdsFlow: StateFlow<Set<String>> = _unreadUpdatedIds.asStateFlow()
@@ -49,11 +56,32 @@ object UpdateNotificationManager {
     private var hasBaseline: Boolean = false
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        loadState(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
+        createNotificationChannel(context)
+    }
+
+    internal fun loadState(storage: SharedPreferences) {
+        prefs = storage
         hasBaseline = prefs.getBoolean(KEY_HAS_BASELINE, false)
         loadMarkersFromPrefs()
         loadUnreadIdsFromPrefs()
-        createNotificationChannel(context)
+    }
+
+    /**
+     * Fetching and comparing happen under one lock: an older result handled after a newer one would look like another
+     * update. The returned download job runs in [scope], because the chapter counts as announced from here on.
+     */
+    internal suspend fun fetchAndHandle(
+        fetch: suspend () -> Result<List<TrackedMangaItem>>,
+        notify: (List<MangaData>) -> Unit,
+        autoDownload: suspend (List<MangaData>) -> Unit
+    ): Job? = checkMutex.withLock {
+        val result = fetch()
+        if (result !is Result.Success) return@withLock null
+        val newlyUpdated = processFetchedManga(result.data.map { it.manga })
+        if (newlyUpdated.isEmpty()) return@withLock null
+        notify(newlyUpdated)
+        scope.launch { autoDownload(newlyUpdated) }
     }
 
     fun markerFor(manga: MangaData): String? {
@@ -73,20 +101,15 @@ object UpdateNotificationManager {
         }
     }
 
-    suspend fun checkForUpdates(context: Context) {
+    /** Loads the tracked manga; [onLoaded] gets the result before chapters are queued for download. */
+    suspend fun checkForUpdates(context: Context, onLoaded: (Result<List<TrackedMangaItem>>) -> Unit = {}) {
         if (!::prefs.isInitialized) return
-        checkMutex.withLock {
-            when (val result = MangaRepository.getTrackedMangaUpdates()) {
-                is Result.Success -> {
-                    val mangaList = result.data.map { it.manga }
-                    val newlyUpdated = processFetchedManga(mangaList, context)
-                    if (newlyUpdated.isNotEmpty() && AppPreferences.autoDownloadNewChapters) {
-                        autoDownloadLatestChapters(context, newlyUpdated)
-                    }
-                }
-                else -> {}
-            }
-        }
+        val appContext = context.applicationContext
+        fetchAndHandle(
+            fetch = { MangaRepository.getTrackedMangaUpdates().also(onLoaded) },
+            notify = { showSystemNotification(appContext, it) },
+            autoDownload = { if (AppPreferences.autoDownloadNewChapters) autoDownloadLatestChapters(appContext, it) }
+        )?.join()
     }
 
     private suspend fun autoDownloadLatestChapters(context: Context, updatedManga: List<MangaData>) {
@@ -117,7 +140,7 @@ object UpdateNotificationManager {
         }
     }
 
-    fun processFetchedManga(mangaList: List<MangaData>, context: Context? = null): List<MangaData> {
+    private fun processFetchedManga(mangaList: List<MangaData>): List<MangaData> {
         if (!::prefs.isInitialized) return emptyList()
 
         val newlyUpdated = if (hasBaseline) {
@@ -139,9 +162,6 @@ object UpdateNotificationManager {
             val unread = _unreadUpdatedIds.value.toMutableSet()
             newlyUpdated.forEach { unread.add(it.id) }
             updateUnreadIds(unread)
-            if (context != null) {
-                showSystemNotification(context, newlyUpdated)
-            }
         }
         return newlyUpdated
     }

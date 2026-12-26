@@ -5,9 +5,11 @@ import android.net.Uri
 import com.example.mymangadexreader.data.local.AppDatabase
 import com.example.mymangadexreader.data.local.DownloadedChapterEntity
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +50,29 @@ data class DownloadedChapterInfo(
     val downloadedAt: Long = System.currentTimeMillis()
 )
 
+/** Runs database writes one at a time in submission order, so an older state never overwrites a newer one. */
+internal class OrderedWrites(scope: CoroutineScope) {
+    private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+
+    init {
+        scope.launch {
+            for (write in queue) {
+                try {
+                    write()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        }
+    }
+
+    fun submit(write: suspend () -> Unit) {
+        queue.trySend(write)
+    }
+}
+
 object DownloadManager {
     private const val DIR_NAME = "downloads"
     private const val META_FILE = "metadata.json"
@@ -56,6 +81,7 @@ object DownloadManager {
     private var db: AppDatabase? = null
     private val gson = Gson()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val writes = OrderedWrites(scope)
 
     private val _downloadedChapters = MutableStateFlow<Map<String, DownloadedChapterInfo>>(emptyMap())
     val downloadedChaptersFlow: StateFlow<Map<String, DownloadedChapterInfo>> = _downloadedChapters.asStateFlow()
@@ -164,7 +190,7 @@ object DownloadManager {
             downloadedPages = 0
         )
         db?.let { database ->
-            scope.launch { database.downloadedChapterDao().upsert(entity) }
+            writes.submit { database.downloadedChapterDao().upsert(entity) }
         }
     }
 
@@ -178,9 +204,8 @@ object DownloadManager {
         status: DownloadStatus = DownloadStatus.DOWNLOADING,
         errorMessage: String? = null
     ) {
-        if (status == DownloadStatus.DOWNLOADING || status == DownloadStatus.QUEUED) {
-            _downloadingIds.value = _downloadingIds.value + chapterId
-        } else {
+        // Active chapters are added when their row changes; adding them here could revive a cancelled one.
+        if (status != DownloadStatus.DOWNLOADING && status != DownloadStatus.QUEUED) {
             _downloadingIds.value = _downloadingIds.value - chapterId
         }
         val entity = DownloadedChapterEntity(
@@ -196,7 +221,11 @@ object DownloadManager {
             errorMessage = errorMessage
         )
         db?.let { database ->
-            scope.launch { database.downloadedChapterDao().upsert(entity) }
+            writes.submit {
+                // A cancelled chapter has no row any more: late worker progress must not bring it back.
+                val dao = database.downloadedChapterDao()
+                if (dao.getById(chapterId) != null) dao.upsert(entity)
+            }
         }
     }
 
@@ -216,7 +245,7 @@ object DownloadManager {
         _downloadingIds.value = _downloadingIds.value - info.chapterId
 
         db?.let { database ->
-            scope.launch {
+            writes.submit {
                 database.downloadedChapterDao().upsert(
                     DownloadedChapterEntity(
                         chapterId = info.chapterId,
@@ -253,7 +282,7 @@ object DownloadManager {
         _downloadedChapters.value = _downloadedChapters.value - chapterId
         _downloadingIds.value = _downloadingIds.value - chapterId
         db?.let { database ->
-            scope.launch { database.downloadedChapterDao().deleteById(chapterId) }
+            writes.submit { database.downloadedChapterDao().deleteById(chapterId) }
         }
     }
 
@@ -264,7 +293,7 @@ object DownloadManager {
         _downloadedChapters.value = emptyMap()
         _downloadingIds.value = emptySet()
         db?.let { database ->
-            scope.launch { database.downloadedChapterDao().deleteAll() }
+            writes.submit { database.downloadedChapterDao().deleteAll() }
         }
     }
 

@@ -1,7 +1,7 @@
 package com.example.mymangadexreader.ui.viewmodel
 
-import android.content.Context
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mymangadexreader.data.UpdateNotificationManager
 import com.example.mymangadexreader.data.api.TokenManager
@@ -54,7 +54,7 @@ data class UpdatesUiState(
     }
 }
 
-class UpdatesViewModel : ViewModel() {
+class UpdatesViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(UpdatesUiState())
     val uiState: StateFlow<UpdatesUiState> = _uiState.asStateFlow()
@@ -80,7 +80,7 @@ class UpdatesViewModel : ViewModel() {
             .launchIn(viewModelScope)
     }
 
-    fun loadUpdates(context: Context? = null) {
+    fun loadUpdates() {
         when (_uiState.value.selectedFilter) {
             UpdatesSourceFilter.FOLLOW_FEED -> {
                 loadFollowFeed()
@@ -95,25 +95,23 @@ class UpdatesViewModel : ViewModel() {
         if (!TokenManager.isLoggedIn()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-            when (val result = MangaRepository.getTrackedMangaUpdates()) {
-                is Result.Success -> {
-                    UpdateNotificationManager.processFetchedManga(
-                        mangaList = result.data.map { it.manga },
-                        context = context
-                    )
-                    _uiState.value = _uiState.value.copy(
-                        allItems = result.data,
-                        isLoading = false,
-                        error = null
-                    )
+            UpdateNotificationManager.checkForUpdates(getApplication()) { result ->
+                when (result) {
+                    is Result.Success -> {
+                        _uiState.value = _uiState.value.copy(
+                            allItems = result.data,
+                            isLoading = false,
+                            error = null
+                        )
+                    }
+                    is Result.Error -> {
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            error = result.message
+                        )
+                    }
+                    else -> {}
                 }
-                is Result.Error -> {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        error = result.message
-                    )
-                }
-                else -> {}
             }
         }
     }

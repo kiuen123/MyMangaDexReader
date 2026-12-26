@@ -17,11 +17,47 @@ import com.example.mymangadexreader.data.DownloadedChapterInfo
 import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result as RepoResult
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+
+/** Not "dl_tmp_": versions up to 0.1.2 could leave truncated pages there that look complete. */
+internal fun downloadTempDir(cacheDir: File, chapterId: String): File =
+    File(cacheDir, "dl_parts_$chapterId")
+
+/** [outFile] only appears once the whole page is on disk, so an interrupted page is fetched again. */
+internal fun downloadPageFile(client: OkHttpClient, url: String, outFile: File) {
+    val request = Request.Builder().url(url).build()
+    client.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) {
+            throw IllegalStateException("HTTP ${response.code}")
+        }
+        val body = response.body ?: throw IllegalStateException("Empty body")
+        // Unique name: a paused worker may still be writing this page when its successor starts.
+        val partFile = File.createTempFile(outFile.name, ".part", outFile.absoluteFile.parentFile)
+        try {
+            partFile.outputStream().use { out ->
+                body.byteStream().copyTo(out)
+            }
+            if (!partFile.renameTo(outFile) && !outFile.exists()) throw IOException("Cannot save ${outFile.name}")
+        } finally {
+            partFile.delete()
+        }
+    }
+}
+
+private const val MAX_DOWNLOAD_ATTEMPTS = 5
+
+/** [httpCode] is the chapter request's error status, or null for network and page errors. [attempt] starts at 0. */
+internal fun shouldRetryDownload(httpCode: Int?, attempt: Int): Boolean {
+    val permanent = httpCode != null && httpCode in 400..499 && httpCode !in setOf(401, 408, 429)
+    return !permanent && attempt + 1 < MAX_DOWNLOAD_ATTEMPTS
+}
 
 class ChapterDownloadWorker(
     appContext: Context,
@@ -55,7 +91,7 @@ class ChapterDownloadWorker(
         )
 
         val targetDir = DownloadManager.chapterDir(chapterId)
-        val tempDir = File(applicationContext.cacheDir, "dl_tmp_$chapterId").apply {
+        val tempDir = downloadTempDir(applicationContext.cacheDir, chapterId).apply {
             if (!exists()) mkdirs()
         }
 
@@ -72,7 +108,7 @@ class ChapterDownloadWorker(
                     status = DownloadStatus.FAILED,
                     errorMessage = (pagesResult as? RepoResult.Error)?.message ?: "Không lấy được danh sách trang"
                 )
-                return Result.retry()
+                return retryOrFail((pagesResult as? RepoResult.Error)?.code)
             }
             val atHome = pagesResult.data
             val files = if (useDataSaver && atHome.chapter.dataSaver.isNotEmpty()) {
@@ -118,17 +154,10 @@ class ChapterDownloadWorker(
                     totalBytes += outFile.length()
                 } else {
                     val url = "${atHome.baseUrl}/$qualityPath/${atHome.chapter.hash}/$fileName"
-                    val request = Request.Builder().url(url).build()
-                    downloadClient.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) {
-                            throw IllegalStateException("HTTP ${response.code}")
-                        }
-                        val body = response.body ?: throw IllegalStateException("Empty body")
-                        outFile.outputStream().use { out ->
-                            body.byteStream().copyTo(out)
-                        }
-                        totalBytes += outFile.length()
-                    }
+                    downloadPageFile(downloadClient, url, outFile)
+                    // The download itself blocks, so a cancel during it only shows up here.
+                    currentCoroutineContext().ensureActive()
+                    totalBytes += outFile.length()
                 }
                 setProgress(workDataOf(KEY_PROGRESS_DONE to (index + 1), KEY_PROGRESS_TOTAL to files.size))
                 DownloadManager.updateDownloadProgress(
@@ -144,11 +173,12 @@ class ChapterDownloadWorker(
 
             targetDir.deleteRecursively()
             targetDir.mkdirs()
-            tempDir.listFiles()?.forEach { file ->
+            tempDir.listFiles { file -> file.extension == "img" }?.forEach { file ->
                 file.copyTo(File(targetDir, file.name), overwrite = true)
             }
             tempDir.deleteRecursively()
 
+            currentCoroutineContext().ensureActive()
             DownloadManager.saveMetadata(
                 DownloadedChapterInfo(
                     chapterId = chapterId,
@@ -173,9 +203,12 @@ class ChapterDownloadWorker(
                     errorMessage = e.localizedMessage ?: "Lỗi tải xuống"
                 )
             }
-            Result.retry()
+            retryOrFail(httpCode = null)
         }
     }
+
+    private fun retryOrFail(httpCode: Int?): Result =
+        if (shouldRetryDownload(httpCode, runAttemptCount)) Result.retry() else Result.failure()
 
     companion object {
         private const val KEY_CHAPTER_ID = "chapter_id"
@@ -250,7 +283,7 @@ class ChapterDownloadWorker(
 
         fun cancel(context: Context, chapterId: String) {
             WorkManager.getInstance(context.applicationContext).cancelUniqueWork(uniqueWorkName(chapterId))
-            File(context.applicationContext.cacheDir, "dl_tmp_$chapterId").deleteRecursively()
+            downloadTempDir(context.applicationContext.cacheDir, chapterId).deleteRecursively()
             DownloadManager.deleteChapter(chapterId)
         }
     }

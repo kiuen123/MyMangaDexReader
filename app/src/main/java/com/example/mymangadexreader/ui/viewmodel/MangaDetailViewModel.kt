@@ -12,8 +12,10 @@ import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MangaStatisticsData
 import com.example.mymangadexreader.data.model.MangaStatus
 import com.example.mymangadexreader.data.model.MdListData
+import com.example.mymangadexreader.data.model.ChapterListResponse
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,12 +63,18 @@ data class MangaDetailUiState(
     val showAuthRequiredDialog: Boolean = false
 )
 
-class MangaDetailViewModel : ViewModel() {
+class MangaDetailViewModel(
+    private val fetchChapters: suspend (mangaId: String, language: String) -> Result<ChapterListResponse> =
+        { id, language -> MangaRepository.getMangaChapters(id, language) },
+    private val fetchMissingChapters: suspend (mangaId: String, language: String) -> Result<List<Int>> =
+        { id, language -> MangaRepository.getMissingChapters(id, language) }
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MangaDetailUiState())
     val uiState: StateFlow<MangaDetailUiState> = _uiState.asStateFlow()
 
     private var currentMangaId: String? = null
+    private var chaptersJob: Job? = null
 
     init {
         ReadingHistoryManager.readChapterIdsFlow
@@ -439,20 +447,21 @@ class MangaDetailViewModel : ViewModel() {
         markChaptersRead(ids)
     }
 
-    private fun loadChapters(mangaId: String, langCode: String) {
+    internal fun loadChapters(mangaId: String, langCode: String) {
         _uiState.value = _uiState.value.copy(
             isChaptersLoading = true,
             chaptersError = null,
             missingChapters = emptyList()
         )
-        viewModelScope.launch {
+        chaptersJob?.cancel()
+        chaptersJob = viewModelScope.launch {
             launch {
-                val aggRes = MangaRepository.getMissingChapters(mangaId, langCode)
+                val aggRes = fetchMissingChapters(mangaId, langCode)
                 if (aggRes is Result.Success) {
                     _uiState.value = _uiState.value.copy(missingChapters = aggRes.data)
                 }
             }
-            val chaptersResult = MangaRepository.getMangaChapters(mangaId, langCode)
+            val chaptersResult = fetchChapters(mangaId, langCode)
             when (chaptersResult) {
                 is Result.Success -> {
                     _uiState.value = _uiState.value.copy(

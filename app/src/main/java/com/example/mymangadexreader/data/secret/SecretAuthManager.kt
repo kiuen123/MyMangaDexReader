@@ -93,8 +93,15 @@ object SecretAuthManager {
     private const val LOCKOUT_DURATION_MS = 30_000L
     private const val MAX_SEARCH_HISTORY = 20
 
+    private val PASSWORD_LOCK_KEYS =
+        setOf(KEY_PWD_SALT, KEY_PWD_HASH, KEY_FAILED_ATTEMPTS, KEY_LOCKOUT_UNTIL_MS)
+
     private val gson = Gson()
     private var prefs: SharedPreferences? = null
+
+    /** False when the device cannot open the encrypted store: Secret Mode data then lives in RAM only. */
+    var isSecureStorageAvailable: Boolean = false
+        private set
 
     private val _isNhentaiLoggedInFlow = MutableStateFlow(false)
     val isNhentaiLoggedInFlow: StateFlow<Boolean> = _isNhentaiLoggedInFlow.asStateFlow()
@@ -114,15 +121,49 @@ object SecretAuthManager {
     @Synchronized
     fun init(context: Context) {
         if (prefs != null) return
-        prefs = createEncryptedPrefs(context) ?: context.getSharedPreferences(
-            "${ENCRYPTED_PREFS_NAME}_fallback",
-            Context.MODE_PRIVATE
+        val encrypted = createEncryptedPrefs(context)
+        isSecureStorageAvailable = encrypted != null
+        prefs = openVault(
+            encrypted = encrypted,
+            legacyPlaintext = context.getSharedPreferences(
+                "${ENCRYPTED_PREFS_NAME}_fallback",
+                Context.MODE_PRIVATE
+            )
         )
         _isNhentaiLoggedInFlow.value = !getNhentaiToken().isNullOrBlank()
         _searchHistoryFlow.value = loadSearchHistory()
         _defaultLanguageFlow.value = defaultLanguage
         _blurBlacklistedFlow.value = blurBlacklistedInsteadOfHide
         _secretAmoledThemeFlow.value = secretAmoledTheme
+    }
+
+    /**
+     * Never returns [legacyPlaintext], which older versions wrote to when encryption was unavailable.
+     * Its data moves into [encrypted]. Without encryption it is read into RAM: login tokens are removed from
+     * disk, the rest stays so it can still be moved once encryption works again, and only the salted password
+     * hash and lockout state keep being saved, so that restarting the app does not remove the lock.
+     */
+    internal fun openVault(
+        encrypted: SharedPreferences?,
+        legacyPlaintext: SharedPreferences
+    ): SharedPreferences {
+        val vault = encrypted ?: InMemorySharedPreferences(legacyPlaintext, PASSWORD_LOCK_KEYS)
+        val legacy = legacyPlaintext.all
+        if (legacy.isEmpty()) return vault
+
+        val editor = vault.edit()
+        legacy.filterKeys { !vault.contains(it) }.forEach { (key, value) -> editor.putAny(key, value) }
+        val copied = editor.commit()
+        if (encrypted == null) {
+            legacyPlaintext.edit()
+                .remove(KEY_NH_ACCESS_TOKEN)
+                .remove(KEY_NH_REFRESH_TOKEN)
+                .remove(KEY_CF_CLEARANCE)
+                .commit()
+        } else if (copied) {
+            legacyPlaintext.edit().clear().commit()
+        }
+        return vault
     }
 
     internal fun getSharedPrefs(): SharedPreferences? = prefs
