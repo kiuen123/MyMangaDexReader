@@ -19,7 +19,7 @@ import androidx.room.RoomDatabase
         ReadingStatsSessionEntity::class
     ],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun readingHistoryDao(): ReadingHistoryDao
