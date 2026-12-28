@@ -403,6 +403,7 @@ fun MangaDetailScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MangaDetailContent(
     manga: MangaData,
@@ -1057,14 +1058,21 @@ private fun MangaDetailContent(
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             availLangs.forEach { lang ->
                                 SuggestionChip(
                                     onClick = { onSetLanguage(lang) },
-                                    label = { Text("${lang.flag} ${lang.displayName}") }
+                                    label = {
+                                        Text(
+                                            text = "${lang.flag} ${lang.displayName}",
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 )
                             }
                         }
