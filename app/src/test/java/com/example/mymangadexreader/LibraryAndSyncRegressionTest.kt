@@ -524,4 +524,70 @@ class LibraryAndSyncRegressionTest {
 
         assertEquals(listOf(0, 1), shown)
     }
+
+    @Test
+    fun `batch statistics reports error only when every chunk fails`() {
+        val ids = (1..150).map { "stat-$it" }
+        var callCount = 0
+        withApi({
+            callCount++
+            MockResponse().setResponseCode(500)
+        }) {
+            val res = MangaRepository.getBatchMangaStatistics(ids)
+            assertTrue(res is Result.Error)
+            assertEquals(500, (res as Result.Error).code)
+        }
+        assertEquals(2, callCount)
+
+        callCount = 0
+        withApi({
+            if (++callCount == 1) {
+                MockResponse().setResponseCode(200)
+                    .setBody("""{"result":"ok","statistics":{"stat-1":{"follows":42}}}""")
+            } else {
+                MockResponse().setResponseCode(500)
+            }
+        }) {
+            val res = MangaRepository.getBatchMangaStatistics(ids)
+            assertTrue(res is Result.Success)
+            assertEquals(42, (res as Result.Success).data["stat-1"]?.follows)
+        }
+        assertEquals(2, callCount)
+    }
+
+    @Test
+    fun `batch read markers reports error only when every chunk fails`() {
+        val ids = (1..150).map { "rm-$it" }
+        val prevToken = TokenManager.accessToken
+        TokenManager.accessToken = "tok-batch-test"
+        try {
+            var callCount = 0
+            withApi({
+                callCount++
+                MockResponse().setResponseCode(500)
+            }) {
+                val res = MangaRepository.getBatchMangaReadMarkers(ids)
+                assertTrue(res is Result.Error)
+                assertEquals(500, (res as Result.Error).code)
+            }
+            assertEquals(2, callCount)
+
+            callCount = 0
+            withApi({
+                if (++callCount == 1) {
+                    MockResponse().setResponseCode(200)
+                        .setBody("""{"result":"ok","data":{"rm-1":["ch-1"]}}""")
+                } else {
+                    MockResponse().setResponseCode(500)
+                }
+            }) {
+                val res = MangaRepository.getBatchMangaReadMarkers(ids)
+                assertTrue(res is Result.Success)
+                assertEquals(listOf("ch-1"), (res as Result.Success).data["rm-1"])
+            }
+            assertEquals(2, callCount)
+        } finally {
+            TokenManager.accessToken = prevToken
+        }
+    }
 }
