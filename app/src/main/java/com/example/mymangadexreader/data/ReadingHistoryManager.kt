@@ -90,6 +90,11 @@ object ReadingHistoryManager {
             ?: 0
     }
 
+    /** Chỉ đổi trang đã lưu trong bộ nhớ để lần mở tiếp theo nhảy đúng tới trang cần xem. */
+    fun setSavedPage(chapterId: String, page: Int) {
+        chapterPages[chapterId] = page.coerceAtLeast(0)
+    }
+
     fun isChapterRead(chapterId: String): Boolean = chapterId in _readChapterIds.value
 
     fun markChapterAsRead(chapterId: String, mangaId: String? = null) {

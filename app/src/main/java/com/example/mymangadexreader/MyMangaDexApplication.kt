@@ -7,6 +7,7 @@ import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.MangaReaderSettingsManager
 import com.example.mymangadexreader.data.NetworkMonitor
 import com.example.mymangadexreader.data.OfflineCacheManager
+import com.example.mymangadexreader.data.PageBookmarkManager
 import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.ReadingStatsManager
 import com.example.mymangadexreader.data.SearchFilterManager
@@ -39,6 +40,7 @@ class MyMangaDexApplication : Application() {
 
         ReadingHistoryManager.init(applicationContext)
         ReadingStatsManager.init(applicationContext)
+        PageBookmarkManager.init(applicationContext)
         DownloadManager.init(applicationContext)
         MangaReaderSettingsManager.init(applicationContext)
         OfflineCacheManager.init(applicationContext)
