@@ -41,12 +41,14 @@
   - Tải trước các trang và chương kế tiếp (`PreloadedChapterCache`)
   - Bộ lọc ánh sáng xanh, chỉnh độ sáng riêng, giữ màn hình sáng, chuyển trang bằng nút âm lượng, chế độ Data Saver
   - Nhấn giữ trang để **lưu ảnh về thư viện** hoặc **chia sẻ ảnh**
+  - **Đánh dấu trang** kèm ghi chú khi nhấn giữ, xem lại trong tab Cá nhân và mở đúng trang
 
 ### Ngoại tuyến, Thống kê, Widget & Bảo mật
 - **Quản lý tải xuống:** Tải chương nền qua `WorkManager` với hàng đợi hỗ trợ tạm dừng/tiếp tục/hủy, theo dõi trạng thái mạng (`NetworkMonitor`), tự tải chương mới khi có Wi-Fi, tùy chọn tự xóa chương offline sau khi đọc xong, bộ nhớ đệm ngoại tuyến (`OfflineCacheManager`).
 - **Thống kê đọc:** Màn hình thống kê chuỗi ngày đọc, thể loại hay đọc và biểu đồ 7 ngày gần nhất (`StatsScreen`).
 - **Widget màn hình chính (Jetpack Glance):** Widget *Tiếp tục đọc* và *Cập nhật mới*.
 - **Sao lưu & Bảo mật:** Xuất/nhập sao lưu dữ liệu dạng JSON (Storage Access Framework), mã hóa token bằng `EncryptedSharedPreferences`, khóa ứng dụng bằng **sinh trắc học (Biometric)** và tùy chọn chống chụp màn hình (`FLAG_SECURE`).
+- **Tự động sao lưu:** Ghi bản sao lưu JSON hằng ngày hoặc hằng tuần vào thư mục tự chọn, giữ 5 bản mới nhất.
 - **Tự động cập nhật trong ứng dụng:** Tự kiểm tra bản phát hành mới từ GitHub Releases khi mở app hoặc kiểm tra thủ công trong Cài đặt, hỗ trợ bỏ qua phiên bản, tải APK trực tiếp có thanh tiến trình và mở trình cài đặt hệ thống qua `FileProvider`.
 
 ---

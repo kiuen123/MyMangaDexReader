@@ -14,6 +14,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PauseCircle
@@ -40,6 +42,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.request.ImageRequest
 import com.example.mymangadexreader.data.secret.NhentaiImageLoader
+import com.example.mymangadexreader.data.secret.SecretBookmark
+import com.example.mymangadexreader.data.secret.SecretBookmarkManager
 import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.reader.PageReadingMode
@@ -144,11 +148,88 @@ fun SecretReaderScreen(
 
     if (longPressedPage != null) {
         val (pageNum, pageUrl) = longPressedPage!!
+        val pageIndex = pageNum - 1
+        val bookmarks by SecretBookmarkManager.bookmarksFlow.collectAsStateWithLifecycle()
+        val existingBookmark = remember(bookmarks, uiState.galleryId, pageIndex) {
+            bookmarks.firstOrNull { it.galleryId == uiState.galleryId && it.pageIndex == pageIndex }
+        }
+        var noteText by remember(uiState.galleryId, pageIndex) {
+            mutableStateOf(existingBookmark?.note.orEmpty())
+        }
         AlertDialog(
             onDismissRequest = { longPressedPage = null },
             title = { Text("Trang $pageNum") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (uiState.galleryId > 0L) {
+                        OutlinedTextField(
+                            value = noteText,
+                            onValueChange = { noteText = it.take(200) },
+                            label = { Text("Ghi chú (không bắt buộc)") },
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (existingBookmark == null) {
+                            Button(
+                                onClick = {
+                                    SecretBookmarkManager.save(
+                                        SecretBookmark(
+                                            galleryId = uiState.galleryId,
+                                            pageIndex = pageIndex,
+                                            title = uiState.title.ifBlank { "#${uiState.galleryId}" },
+                                            coverUrl = uiState.coverUrl,
+                                            note = noteText
+                                        )
+                                    )
+                                    longPressedPage = null
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Đã đánh dấu trang $pageNum")
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Bookmark, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Đánh dấu trang")
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    SecretBookmarkManager.save(
+                                        existingBookmark.copy(
+                                            title = uiState.title.ifBlank { existingBookmark.title },
+                                            coverUrl = uiState.coverUrl.ifBlank { existingBookmark.coverUrl },
+                                            note = noteText
+                                        )
+                                    )
+                                    longPressedPage = null
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Đã lưu ghi chú")
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Bookmark, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Lưu ghi chú")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    SecretBookmarkManager.delete(existingBookmark)
+                                    longPressedPage = null
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Đã bỏ đánh dấu trang $pageNum")
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.BookmarkRemove, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Bỏ đánh dấu")
+                            }
+                        }
+                        HorizontalDivider()
+                    }
                     if (uiState.allowSaveToGallery) {
                         FilledTonalButton(
                             onClick = {

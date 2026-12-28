@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.example.mymangadexreader.data.local.AppDatabase
 import com.example.mymangadexreader.data.local.MangaReaderSettingsEntity
+import com.example.mymangadexreader.data.local.PageBookmarkEntity
 import com.example.mymangadexreader.data.local.ReadingStatsSessionEntity
 import com.example.mymangadexreader.ui.theme.ThemePreference
 import com.google.gson.Gson
@@ -44,7 +45,8 @@ data class BackupPayload(
     val searchHistory: List<String> = emptyList(),
     val savedFilterPresets: List<SavedFilterPreset> = emptyList(),
     val mangaReaderSettings: List<MangaReaderSettingsEntity> = emptyList(),
-    val readingStatsSessions: List<ReadingStatsSessionEntity> = emptyList()
+    val readingStatsSessions: List<ReadingStatsSessionEntity> = emptyList(),
+    val pageBookmarks: List<PageBookmarkEntity> = emptyList()
 )
 
 object BackupManager {
@@ -57,6 +59,9 @@ object BackupManager {
         } ?: emptyList()
         val statsSessions = db?.let {
             runBlocking { it.readingStatsDao().getAll() }
+        } ?: emptyList()
+        val pageBookmarks = db?.let {
+            runBlocking { it.pageBookmarkDao().getAll() }
         } ?: emptyList()
 
         val payload = BackupPayload(
@@ -87,7 +92,8 @@ object BackupManager {
             searchHistory = SearchFilterManager.searchHistoryFlow.value,
             savedFilterPresets = SearchFilterManager.savedPresetsFlow.value,
             mangaReaderSettings = mangaSettings,
-            readingStatsSessions = statsSessions
+            readingStatsSessions = statsSessions,
+            pageBookmarks = pageBookmarks
         )
         return gson.toJson(payload)
     }
@@ -144,6 +150,9 @@ object BackupManager {
                     if (payload.readingStatsSessions.isNotEmpty()) {
                         val dao = db.readingStatsDao()
                         dao.insertAll(sessionsToRestore(dao.getAll(), payload.readingStatsSessions))
+                    }
+                    if (payload.pageBookmarks.isNotEmpty()) {
+                        db.pageBookmarkDao().insertMissing(payload.pageBookmarks)
                     }
                 }
             }

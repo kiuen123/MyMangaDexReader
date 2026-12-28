@@ -6,10 +6,13 @@ import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.ChapterNavigationManager
 import com.example.mymangadexreader.data.DownloadManager
 import com.example.mymangadexreader.data.MangaReaderSettingsManager
+import com.example.mymangadexreader.data.PageBookmarkManager
 import com.example.mymangadexreader.data.PreloadedChapterCache
 import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.ReadingStatsManager
 import com.example.mymangadexreader.data.local.MangaReaderSettingsEntity
+import com.example.mymangadexreader.data.local.PageBookmarkEntity
+import com.example.mymangadexreader.data.normalizeNote
 import com.example.mymangadexreader.data.model.AtHomeResponse
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
@@ -66,6 +69,26 @@ internal fun ReaderUiState.alreadyShows(chapterId: String): Boolean =
 private const val PAGE_URL_LIFETIME_MS = 15 * 60 * 1000L
 
 internal fun pageUrlsExpired(loadedAtMs: Long, nowMs: Long): Boolean = nowMs - loadedAtMs >= PAGE_URL_LIFETIME_MS
+
+internal fun bookmarkFor(
+    state: ReaderUiState,
+    navigation: ChapterNavigationManager.Snapshot,
+    coverUrl: String?,
+    pageIndex: Int,
+    note: String
+): PageBookmarkEntity? {
+    val mangaId = navigation.mangaId?.takeIf { it.isNotBlank() } ?: return null
+    if (state.chapterId.isBlank() || pageIndex !in state.pages.indices) return null
+    return PageBookmarkEntity(
+        chapterId = state.chapterId,
+        pageIndex = pageIndex,
+        mangaId = mangaId,
+        mangaTitle = navigation.mangaTitle.orEmpty(),
+        chapterTitle = state.chapterTitle,
+        coverUrl = coverUrl,
+        note = normalizeNote(note)
+    )
+}
 
 class ReaderViewModel : ViewModel() {
 
@@ -477,5 +500,18 @@ class ReaderViewModel : ViewModel() {
         if (state.currentPage > 0) {
             setCurrentPage((state.currentPage - step).coerceAtLeast(0))
         }
+    }
+
+    fun saveBookmark(pageIndex: Int, note: String) {
+        val mangaId = navigation.mangaId ?: return
+        val coverUrl = ReadingHistoryManager.entriesFlow.value
+            .firstOrNull { it.mangaId == mangaId }?.coverUrl
+        val bookmark = bookmarkFor(_uiState.value, navigation, coverUrl, pageIndex, note) ?: return
+        PageBookmarkManager.save(bookmark)
+    }
+
+    fun deleteBookmark(pageIndex: Int) {
+        val bookmark = PageBookmarkManager.find(_uiState.value.chapterId, pageIndex) ?: return
+        PageBookmarkManager.delete(bookmark)
     }
 }

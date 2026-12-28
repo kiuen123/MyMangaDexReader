@@ -210,4 +210,86 @@ object SecretFavoritesManager {
             ?.remove(KEY_FAVORITE_ARTISTS)
             ?.apply()
     }
+
+    internal fun mergeFromBackup(
+        favorites: List<SecretGallerySummary>,
+        statuses: List<SecretStatusEntry>,
+        collections: List<SecretCollection>,
+        artists: List<SecretFavoriteArtist>
+    ): Int {
+        var changed = 0
+
+        val favById = _localFavoritesFlow.value.associateBy { it.id }.toMutableMap()
+        val addedFavorites = mutableListOf<SecretGallerySummary>()
+        for (item in favorites) {
+            if (!favById.containsKey(item.id)) {
+                favById[item.id] = item
+                addedFavorites.add(item)
+                changed++
+            }
+        }
+        if (addedFavorites.isNotEmpty()) {
+            val nextFavs = _localFavoritesFlow.value + addedFavorites
+            _localFavoritesFlow.value = nextFavs
+            saveJson(KEY_LOCAL_FAVORITES, nextFavs)
+        }
+
+        val statusMap = _statusEntriesFlow.value.toMutableMap()
+        var statusChanged = false
+        for (entry in statuses) {
+            val existing = statusMap[entry.item.id]
+            if (existing == null || entry.updatedAt > existing.updatedAt) {
+                statusMap[entry.item.id] = entry
+                statusChanged = true
+                changed++
+            }
+        }
+        if (statusChanged) {
+            _statusEntriesFlow.value = statusMap
+            saveJson(KEY_STATUS_ENTRIES, statusMap.values.toList())
+        }
+
+        val colMap = _collectionsFlow.value.associateBy { it.id }.toMutableMap()
+        val colOrder = _collectionsFlow.value.map { it.id }.toMutableList()
+        var colChanged = false
+        for (col in collections) {
+            val existing = colMap[col.id]
+            if (existing == null) {
+                colMap[col.id] = col
+                colOrder.add(col.id)
+                colChanged = true
+                changed++
+            } else if (col.updatedAt > existing.updatedAt) {
+                colMap[col.id] = col
+                colChanged = true
+                changed++
+            }
+        }
+        if (colChanged) {
+            val nextCols = colOrder.mapNotNull { colMap[it] }
+            _collectionsFlow.value = nextCols
+            saveJson(KEY_COLLECTIONS, nextCols)
+        }
+
+        val currentArtists = _favoriteArtistsFlow.value.toMutableList()
+        var artistChanged = false
+        for (artist in artists) {
+            val clean = artist.name.trim()
+            if (clean.isBlank()) continue
+            val exists = currentArtists.any {
+                (artist.tagId > 0L && it.tagId == artist.tagId) || it.name.equals(clean, ignoreCase = true)
+            }
+            if (!exists) {
+                currentArtists.add(artist.copy(name = clean))
+                artistChanged = true
+                changed++
+            }
+        }
+        if (artistChanged) {
+            _favoriteArtistsFlow.value = currentArtists
+            saveJson(KEY_FAVORITE_ARTISTS, currentArtists)
+        }
+
+        return changed
+    }
 }

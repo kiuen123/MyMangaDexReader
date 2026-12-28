@@ -44,6 +44,7 @@ fun MainScreen(
     onSettingsClick: () -> Unit = {},
     onDownloadsClick: () -> Unit = {},
     onStatsClick: () -> Unit = {},
+    onBookmarksClick: () -> Unit = {},
     onOpenPublicList: (String) -> Unit = {},
     onLoginClick: () -> Unit = {}
 ) {
@@ -164,6 +165,7 @@ fun MainScreen(
                     4 -> ProfileTab(
                         onSettingsClick = onSettingsClick,
                         onStatsClick = onStatsClick,
+                        onBookmarksClick = onBookmarksClick,
                         onGroupClick = onGroupClick,
                         onLoginClick = onLoginClick
                     )
