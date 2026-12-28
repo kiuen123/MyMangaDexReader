@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mymangadexreader.data.DownloadManager
+import com.example.mymangadexreader.data.PageBookmarkManager
 import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.model.ScanlationGroupData
@@ -41,6 +43,7 @@ fun ProfileTab(
     modifier: Modifier = Modifier,
     onSettingsClick: () -> Unit = {},
     onStatsClick: () -> Unit = {},
+    onBookmarksClick: () -> Unit = {},
     onLoginClick: () -> Unit = {},
     onGroupClick: (groupId: String, groupName: String) -> Unit = { _, _ -> },
     viewModel: ProfileViewModel = viewModel()
@@ -49,6 +52,7 @@ fun ProfileTab(
     val historyEntries by ReadingHistoryManager.entriesFlow.collectAsStateWithLifecycle()
     val readChapterIds by ReadingHistoryManager.readChapterIdsFlow.collectAsStateWithLifecycle()
     val downloadedChapters by DownloadManager.downloadedChaptersFlow.collectAsStateWithLifecycle()
+    val bookmarks by PageBookmarkManager.bookmarksFlow.collectAsStateWithLifecycle()
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showFollowedGroupsDialog by remember { mutableStateOf(false) }
 
@@ -225,6 +229,43 @@ fun ProfileTab(
                             value = offlineSizeText
                         )
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Card(
+                onClick = onBookmarksClick,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bookmark,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            "Dấu trang (${bookmarks.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        "Chi tiết →",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
 

@@ -6,6 +6,7 @@ import com.example.mymangadexreader.data.PageBookmarkManager
 import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.local.PageBookmarkEntity
 import com.example.mymangadexreader.data.normalizeNote
+import com.example.mymangadexreader.ui.screens.toHistoryEntry
 import com.example.mymangadexreader.ui.viewmodel.ReaderUiState
 import com.example.mymangadexreader.ui.viewmodel.bookmarkFor
 import org.junit.Assert.assertEquals
@@ -114,6 +115,19 @@ class PageBookmarkTest {
         assertNull(bookmarkFor(state, navNoManga, null, pageIndex = 0, note = ""))
         assertNull(bookmarkFor(state, navWithManga, null, pageIndex = -1, note = ""))
         assertNull(bookmarkFor(state, navWithManga, null, pageIndex = 2, note = ""))
+    }
+
+    @Test
+    fun `toHistoryEntry keeps manga chapter cover and pageIndex`() {
+        val bookmark = sampleBookmark(chapterId = "ch-42", pageIndex = 9, note = "quan trọng")
+        val entry = bookmark.toHistoryEntry()
+
+        assertEquals("m1", entry.mangaId)
+        assertEquals("Truyện mẫu", entry.mangaTitle)
+        assertEquals("https://example.com/cover.jpg", entry.coverUrl)
+        assertEquals("ch-42", entry.chapterId)
+        assertEquals("Ch. 1", entry.chapterTitle)
+        assertEquals(9, entry.currentPage)
     }
 
     private fun sampleBookmark(

@@ -17,8 +17,10 @@ import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.data.worker.ChapterUpdateWorker
 import com.example.mymangadexreader.ui.screens.AuthorMangaScreen
+import com.example.mymangadexreader.ui.screens.BookmarksScreen
 import com.example.mymangadexreader.ui.screens.DownloadsScreen
 import com.example.mymangadexreader.ui.screens.GroupDetailScreen
+import com.example.mymangadexreader.ui.screens.toHistoryEntry
 import com.example.mymangadexreader.ui.screens.LoginScreen
 import com.example.mymangadexreader.ui.screens.MainScreen
 import com.example.mymangadexreader.ui.screens.MangaDetailScreen
@@ -42,6 +44,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val DOWNLOADS = "downloads"
     const val STATS = "stats"
+    const val BOOKMARKS = "bookmarks"
     const val MANGA_DETAIL = "manga/{mangaId}"
     const val AUTHOR_MANGA = "author/{authorId}/{authorName}"
     const val GROUP_DETAIL = "group/{groupId}/{groupName}"
@@ -168,6 +171,9 @@ fun AppNavGraph(
                 onStatsClick = {
                     navController.navigate(Routes.STATS)
                 },
+                onBookmarksClick = {
+                    navController.navigate(Routes.BOOKMARKS)
+                },
                 onOpenPublicList = { listId ->
                     navController.navigate(Routes.publicMdList(listId))
                 },
@@ -221,6 +227,18 @@ fun AppNavGraph(
 
         composable(Routes.STATS) {
             StatsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.BOOKMARKS) {
+            BookmarksScreen(
+                onOpen = { bookmark ->
+                    recentlyRead.continueReading(bookmark.toHistoryEntry()) { chapterId, chapterTitle ->
+                        ReadingHistoryManager.setSavedPage(chapterId, bookmark.pageIndex)
+                        navController.navigate(Routes.reader(chapterId, chapterTitle))
+                    }
+                },
+                onBack = { navController.popBackStack() }
+            )
         }
 
         composable(
