@@ -954,13 +954,22 @@ object MangaRepository {
         if (mangaIds.isEmpty()) return@withContext Result.Success(emptyMap())
         try {
             val merged = mutableMapOf<String, MangaStatisticsData>()
+            var succeeded = 0
+            var lastErrorCode: Int? = null
             for (chunk in mangaIds.distinct().chunked(100)) {
                 val response = api.getBatchMangaStatistics(chunk)
                 if (response.isSuccessful && response.body() != null) {
                     merged.putAll(response.body()!!.statistics)
+                    succeeded++
+                } else {
+                    lastErrorCode = response.code()
                 }
             }
-            Result.Success(merged)
+            if (succeeded == 0 && lastErrorCode != null) {
+                Result.Error("Error: $lastErrorCode", lastErrorCode)
+            } else {
+                Result.Success(merged)
+            }
         } catch (e: Exception) {
             Result.Error(e.localizedMessage ?: "Network error")
         }
@@ -1082,13 +1091,22 @@ object MangaRepository {
         try {
             readMarkerMutex.withLock {
                 val merged = mutableMapOf<String, List<String>>()
+                var succeeded = 0
+                var lastErrorCode: Int? = null
                 for (chunk in mangaIds.distinct().chunked(100)) {
                     val res = api.getBatchMangaReadMarkers(chunk, grouped = true)
                     if (res.isSuccessful && res.body() != null) {
                         merged.putAll(BatchReadMarkersParser.parseGrouped(res.body()!!.data))
+                        succeeded++
+                    } else {
+                        lastErrorCode = res.code()
                     }
                 }
-                Result.Success(merged.mapValues { PendingReadSync.withoutPendingUnread(it.value) })
+                if (succeeded == 0 && lastErrorCode != null) {
+                    Result.Error("Error: $lastErrorCode", lastErrorCode)
+                } else {
+                    Result.Success(merged.mapValues { PendingReadSync.withoutPendingUnread(it.value) })
+                }
             }
         } catch (e: Exception) {
             Result.Error(e.localizedMessage ?: "Network error")

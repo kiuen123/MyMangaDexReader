@@ -12,7 +12,12 @@ import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.UpdateNotificationManager
 import com.example.mymangadexreader.data.api.TokenManager
+import com.example.mymangadexreader.data.repository.Result as RepoResult
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
+
+internal fun shouldRetryUpdateCheck(failed: Boolean, canLogIn: Boolean, attempt: Int): Boolean =
+    failed && canLogIn && attempt < 2
 
 class ChapterUpdateWorker(
     appContext: Context,
@@ -20,15 +25,25 @@ class ChapterUpdateWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        return try {
+        var failed = false
+        try {
             TokenManager.init(applicationContext)
             AppPreferences.init(applicationContext)
             LanguagePreference.init()
             UpdateNotificationManager.init(applicationContext)
-            UpdateNotificationManager.checkForUpdates(applicationContext)
-            Result.success()
+            UpdateNotificationManager.checkForUpdates(applicationContext) { result ->
+                if (result is RepoResult.Error) failed = true
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
+            failed = true
+        }
+        val canLogIn = TokenManager.isLoggedIn() || TokenManager.hasSavedCredentials()
+        return if (shouldRetryUpdateCheck(failed, canLogIn, runAttemptCount)) {
             Result.retry()
+        } else {
+            Result.success()
         }
     }
 

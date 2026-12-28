@@ -29,6 +29,10 @@ import androidx.fragment.app.FragmentActivity
 import com.example.mymangadexreader.data.secret.PasswordVerifyResult
 import com.example.mymangadexreader.data.secret.SecretAuthManager
 import com.example.mymangadexreader.data.secret.SecretModeManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class SecretAuthDialogMode {
     SETUP,
@@ -114,10 +118,12 @@ fun SecretUnlockDialog(
     var confirmPassword by remember { mutableStateOf("") }
     var allowBiometric by remember { mutableStateOf(SecretAuthManager.biometricEnabled) }
     var passwordVisible by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     val triggerBiometric: () -> Unit = {
-        if (activity != null && supportedAuth != null) {
+        if (!isSubmitting && activity != null && supportedAuth != null) {
             launchSecretBiometricPrompt(
                 activity = activity,
                 allowedAuthenticators = supportedAuth,
@@ -140,47 +146,94 @@ fun SecretUnlockDialog(
         }
     }
 
-    val submitAction: () -> Unit = {
+    val submitAction: () -> Unit = submit@{
+        if (isSubmitting) return@submit
         errorMessage = null
+        val pwd = password
+        val confirmPwd = confirmPassword
+        val curPwd = currentPassword
+        val bio = allowBiometric
         when (mode) {
             SecretAuthDialogMode.SETUP -> {
                 when {
-                    password.length < 4 -> errorMessage = "Mật khẩu phải có ít nhất 4 ký tự"
-                    password != confirmPassword -> errorMessage = "Mật khẩu xác nhận không khớp"
+                    pwd.length < 4 -> errorMessage = "Mật khẩu phải có ít nhất 4 ký tự"
+                    pwd != confirmPwd -> errorMessage = "Mật khẩu xác nhận không khớp"
                     else -> {
-                        SecretModeManager.setupAndUnlock(password, allowBiometric)
-                        onSuccess()
+                        isSubmitting = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.Default) {
+                                    SecretAuthManager.setPassword(pwd)
+                                }
+                                coroutineContext.ensureActive()
+                                SecretAuthManager.biometricEnabled = bio
+                                SecretModeManager.markUnlocked()
+                                onSuccess()
+                            } finally {
+                                isSubmitting = false
+                            }
+                        }
                     }
                 }
             }
 
             SecretAuthDialogMode.UNLOCK -> {
-                if (password.isBlank()) {
+                if (pwd.isBlank()) {
                     errorMessage = "Vui lòng nhập mật khẩu"
                 } else {
-                    when (val res = SecretModeManager.unlockWithPassword(password)) {
-                        PasswordVerifyResult.Success -> onSuccess()
-                        is PasswordVerifyResult.WrongPassword ->
-                            errorMessage = "Sai mật khẩu (còn ${res.attemptsRemaining} lần thử)"
-                        is PasswordVerifyResult.LockedOut ->
-                            errorMessage = "Nhập sai quá nhiều lần. Thử lại sau ${res.remainingSeconds} giây"
-                        PasswordVerifyResult.NotConfigured ->
-                            errorMessage = "Chưa thiết lập mật khẩu"
+                    isSubmitting = true
+                    scope.launch {
+                        try {
+                            val res = withContext(Dispatchers.Default) {
+                                SecretAuthManager.verifyPassword(pwd)
+                            }
+                            coroutineContext.ensureActive()
+                            when (res) {
+                                PasswordVerifyResult.Success -> {
+                                    SecretModeManager.markUnlocked()
+                                    onSuccess()
+                                }
+                                is PasswordVerifyResult.WrongPassword ->
+                                    errorMessage = "Sai mật khẩu (còn ${res.attemptsRemaining} lần thử)"
+                                is PasswordVerifyResult.LockedOut ->
+                                    errorMessage = "Nhập sai quá nhiều lần. Thử lại sau ${res.remainingSeconds} giây"
+                                PasswordVerifyResult.NotConfigured ->
+                                    errorMessage = "Chưa thiết lập mật khẩu"
+                            }
+                        } finally {
+                            isSubmitting = false
+                        }
                     }
                 }
             }
 
             SecretAuthDialogMode.CHANGE_PASSWORD -> {
-                when {
-                    currentPassword.isBlank() -> errorMessage = "Vui lòng nhập mật khẩu hiện tại"
-                    SecretAuthManager.verifyPassword(currentPassword) !is PasswordVerifyResult.Success ->
-                        errorMessage = "Mật khẩu hiện tại không đúng"
-                    password.length < 4 -> errorMessage = "Mật khẩu mới phải có ít nhất 4 ký tự"
-                    password != confirmPassword -> errorMessage = "Mật khẩu xác nhận không khớp"
-                    else -> {
-                        SecretAuthManager.setPassword(password)
-                        SecretAuthManager.biometricEnabled = allowBiometric
-                        onSuccess()
+                if (curPwd.isBlank()) {
+                    errorMessage = "Vui lòng nhập mật khẩu hiện tại"
+                } else {
+                    isSubmitting = true
+                    scope.launch {
+                        try {
+                            val currentOk = withContext(Dispatchers.Default) {
+                                SecretAuthManager.verifyPassword(curPwd) is PasswordVerifyResult.Success
+                            }
+                            coroutineContext.ensureActive()
+                            when {
+                                !currentOk -> errorMessage = "Mật khẩu hiện tại không đúng"
+                                pwd.length < 4 -> errorMessage = "Mật khẩu mới phải có ít nhất 4 ký tự"
+                                pwd != confirmPwd -> errorMessage = "Mật khẩu xác nhận không khớp"
+                                else -> {
+                                    withContext(Dispatchers.Default) {
+                                        SecretAuthManager.setPassword(pwd)
+                                    }
+                                    coroutineContext.ensureActive()
+                                    SecretAuthManager.biometricEnabled = bio
+                                    onSuccess()
+                                }
+                            }
+                        } finally {
+                            isSubmitting = false
+                        }
                     }
                 }
             }
@@ -267,7 +320,7 @@ fun SecretUnlockDialog(
                         imeAction = if (mode == SecretAuthDialogMode.UNLOCK) ImeAction.Done else ImeAction.Next
                     ),
                     keyboardActions = KeyboardActions(
-                        onDone = { if (mode == SecretAuthDialogMode.UNLOCK) submitAction() }
+                        onDone = { if (!isSubmitting && mode == SecretAuthDialogMode.UNLOCK) submitAction() }
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -283,7 +336,7 @@ fun SecretUnlockDialog(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done
                         ),
-                        keyboardActions = KeyboardActions(onDone = { submitAction() }),
+                        keyboardActions = KeyboardActions(onDone = { if (!isSubmitting) submitAction() }),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -309,6 +362,7 @@ fun SecretUnlockDialog(
                 if (mode == SecretAuthDialogMode.UNLOCK && SecretAuthManager.biometricEnabled && supportedAuth != null) {
                     OutlinedButton(
                         onClick = triggerBiometric,
+                        enabled = !isSubmitting,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Fingerprint, contentDescription = null)
@@ -327,7 +381,14 @@ fun SecretUnlockDialog(
             }
         },
         confirmButton = {
-            Button(onClick = submitAction) {
+            Button(onClick = submitAction, enabled = !isSubmitting) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 Text(
                     when (mode) {
                         SecretAuthDialogMode.SETUP -> "Lưu & Mở"

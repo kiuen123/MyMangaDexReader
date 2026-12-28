@@ -1,6 +1,6 @@
 # Kế hoạch sửa độ tin cậy (Reliability Fixes)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** Antigravity làm từng task theo thứ tự; Claude soát diff, chạy lại test và thử trên máy ảo. Bản cập nhật sau v0.1.5. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Kiểm tra chapter mới, gọi API và khởi động app hoạt động đúng khi mạng lỗi, bị giới hạn tốc độ hoặc dữ liệu lớn.
 
@@ -14,10 +14,10 @@
 
 - minSdk 26, targetSdk 36; không thêm thư viện mới.
 - Thông báo cho người dùng viết bằng tiếng Việt.
-- Không đổi dữ liệu đã lưu: Room vẫn version 1.
+- Không đổi dữ liệu đã lưu: `AppDatabase` vẫn version 2, `SecretCatalogDatabase` vẫn version 1. Không sửa `app/schemas/**/AppDatabase/*.json`.
 - `S/` = `app/src/main/java/com/example/mymangadexreader/`, `T/` = `app/src/test/java/com/example/mymangadexreader/`.
 - Test mới đặt trong `T/ReliabilityRegressionTest.kt`. Lệnh chạy: `./gradlew testDebugUnitTest --tests "*ReliabilityRegressionTest"`.
-- Sau mỗi task: toàn bộ `./gradlew testDebugUnitTest` phải đạt.
+- Sau mỗi task chạy toàn bộ `./gradlew testDebugUnitTest`. Chỉ được bỏ qua `UncaughtExceptionsBeforeTest` do `Dispatchers.Main`, và test đó phải đạt khi chạy riêng.
 - Kiểm tra trên thiết bị: LDPlayer "Sub 9" và "Sub 14".
 
 ## Review Focus
@@ -68,17 +68,24 @@ fun `failed update check is retried only when a login is possible`() {
 - Test: `T/ReliabilityRegressionTest.kt`
 
 **Interfaces:**
-- Produces: `internal class RateLimitInterceptor(private val sleep: (Long) -> Unit = Thread::sleep) : Interceptor`
+- Produces: `internal class RateLimitInterceptor(private val now: () -> Long = System::currentTimeMillis, private val sleep: (Long) -> Unit = Thread::sleep) : Interceptor`
 
-Quy tắc: chỉ thử lại request GET, đúng 1 lần. Thời gian chờ lấy từ `Retry-After` (giây), mặc định 1 giây nếu thiếu hoặc không đọc được. Nếu phải chờ hơn 5 giây thì trả nguyên phản hồi 429. Trước khi viết, đọc tài liệu API MangaDex về giới hạn tốc độ: nếu họ dùng header khác, đọc header đó trước.
+Quy tắc (theo tài liệu giới hạn tốc độ của MangaDex): `X-RateLimit-Retry-After` là **mốc thời gian UNIX tính bằng giây**, không phải số giây phải chờ. Gửi tiếp khi đang bị 429 có thể khiến IP bị chặn, nên:
 
-- [ ] **Step 1:** Viết test với MockWebServer và `sleep` giả ghi lại số mili giây:
+- chỉ thử lại request GET, đúng 1 lần;
+- thời gian chờ là `X-RateLimit-Retry-After` trừ giờ hiện tại, tối thiểu 1 giây; thiếu header đó thì dùng `Retry-After` (số giây); thiếu cả hai hoặc không đọc được thì 1 giây;
+- phải chờ hơn 5 giây thì trả nguyên phản hồi 429, không gửi lại.
+
+- [ ] **Step 1:** Viết test với MockWebServer, `now = { 1_000_000L }` và `sleep` giả ghi lại số mili giây:
 
 ```kotlin
 // `GET is sent again after the wait the server asks for`
-//   429 + Retry-After: 2, rồi 200 -> code 200, requestCount 2, sleeps == listOf(2000L)
+//   429 + X-RateLimit-Retry-After: 1003, rồi 200 -> code 200, requestCount 2, sleeps == listOf(3000L)
+// `Retry-After is used when the MangaDex header is missing`
+//   429 + Retry-After: 2, rồi 200 -> code 200, sleeps == listOf(2000L)
+// `a missing or past time waits one second` -> sleeps == listOf(1000L)
 // `POST is not sent again`                  -> code 429, requestCount 1
-// `a long wait is reported at once`         -> Retry-After: 60 -> code 429, requestCount 1, sleeps rỗng
+// `a long wait is reported at once`         -> X-RateLimit-Retry-After: 1060 -> code 429, requestCount 1, sleeps rỗng
 // `second 429 is returned`                  -> 429, 429 -> code 429, requestCount 2
 ```
 
@@ -100,18 +107,19 @@ Quy tắc: chỉ thử lại request GET, đúng 1 lần. Thời gian chờ lấ
   - phần đầu 200, phần sau 500 -> `Result.Success` chứa dữ liệu phần đầu
 - [ ] **Step 2:** Chạy `--tests "*LibraryAndSyncRegressionTest"`, trường hợp đầu phải thất bại.
 - [ ] **Step 3:** Ghi mã lỗi cuối và số phần thành công. Không phần nào thành công thì trả `Result.Error("Error: $code", code)`.
-- [ ] **Step 4:** Đọc chỗ dùng ở `LibraryViewModel.kt:48`: khi nhận `Error`, giữ số chưa đọc cũ. Nếu hiện chưa vậy thì sửa trong task này.
+- [ ] **Step 4:** Đọc chỗ dùng: `LibraryViewModel` (đồng bộ dấu đã đọc) đã có nhánh `Result.Error`; `HomeViewModel.fetchBatchStatistics` bỏ qua lỗi và giữ dữ liệu cũ. Không cần sửa hai nơi này trừ khi test cho thấy khác.
 - [ ] **Step 5:** Chạy test, phải đạt. Commit `fix(library): report a batch request that failed completely`.
 
-### Task 4: Chuẩn bị cho migration Room
+### Task 4: Xuất schema cho database Secret Mode
+
+`AppDatabase` đã xuất schema từ v0.1.5; chỉ còn `SecretCatalogDatabase`.
 
 **Files:**
-- Modify: `S/data/local/AppDatabase.kt`, `S/data/secret/SecretCatalogDatabase.kt` (`exportSchema = true`), `app/build.gradle.kts`
-- Create: `app/schemas/**/1.json` (Room tự sinh)
+- Modify: `S/data/secret/SecretCatalogDatabase.kt` (`exportSchema = true`)
+- Create: `app/schemas/com.example.mymangadexreader.data.secret.SecretCatalogDatabase/1.json` (Room tự sinh)
 
-- [ ] **Step 1:** Thêm khối `ksp { arg("room.schemaLocation", "$projectDir/schemas") }`.
-- [ ] **Step 2:** Chạy `./gradlew assembleDebug`; phải có `1.json` cho cả hai database.
-- [ ] **Step 3:** Commit cả schema: `build(room): export database schemas`.
+- [ ] **Step 1:** Đổi cờ, chạy `./gradlew assembleDebug`; phải có `1.json` mới, các schema khác không đổi.
+- [ ] **Step 2:** Commit cả schema: `build(room): export the secret catalog schema`.
 
 ### Task 5: Dọn cache ngoại tuyến cũ
 
@@ -122,32 +130,33 @@ Quy tắc: chỉ thử lại request GET, đúng 1 lần. Thời gian chờ lấ
 - Test: `app/src/androidTest/java/com/example/mymangadexreader/OfflineCacheDaoTest.kt` (tạo mới, Room in-memory)
 
 **Interfaces:**
-- Produces: `OfflineCacheDao.deleteMangaBefore(cutoff: Long)` và `deleteChaptersBefore(cutoff: Long)`; cả hai bỏ qua truyện có chapter trong `downloaded_chapters`
+- Produces: `OfflineCacheDao.deleteMangaBefore(cutoff: Long)` và `deleteChaptersBefore(cutoff: Long)`; cả hai bỏ qua truyện có `mangaId` trong `downloaded_chapters`
 
 - [ ] **Step 1:** Viết test: dòng cũ bị xóa; dòng mới còn; dòng cũ của truyện đã tải còn.
 - [ ] **Step 2:** Viết hai `@Query`. `OfflineCacheManager.init` gọi chúng trên `Dispatchers.IO`, không chặn, với hạn 60 ngày.
-- [ ] **Step 3:** Chạy `./gradlew connectedDebugAndroidTest` trên hai máy LDPlayer, phải đạt.
+- [ ] **Step 3:** Antigravity chỉ chạy `./gradlew assembleDebugAndroidTest`; Claude chạy test trên hai máy LDPlayer.
 - [ ] **Step 4:** Commit `fix(cache): drop offline cache older than 60 days`.
 
-### Task 6: Khởi động nhanh hơn
+### Task 6: Bỏ khởi tạo lặp khi mở app
+
+Đã đo trên Android 9 (khởi động nguội, trung vị 7 lần, v0.1.5): 1137 ms khi trống, 1336 ms với 3 000 truyện và 20 000 chapter đã đọc. Chênh 0,2 giây ở mức dữ liệu cực lớn, nên **giữ** việc nạp lịch sử đồng bộ: chuyển sang nền có thể mở sai trang đang đọc.
 
 **Files:**
-- Modify: `S/MainActivity.kt:80-95`, `S/MyMangaDexApplication.kt`
+- Modify: `S/MainActivity.kt` (các dòng `init` đầu `onCreate`)
 
-- [ ] **Step 1:** Đo trước: `adb shell am start -W` 5 lần khởi động nguội trên mỗi máy ảo, ghi trung vị `TotalTime`. Đo riêng thời gian migration và từng `init` bằng `measureTimeMillis` tạm thời.
-- [ ] **Step 2:** Xóa danh sách `init` lặp lại trong `MainActivity`: `Application.onCreate` luôn chạy trước và đã gọi đủ.
-- [ ] **Step 3:** Chỉ với `init` nào đo được trên 50 ms: chuyển phần nạp sang coroutine nền. Riêng `ReadingHistoryManager` phải giữ `getSavedPage` đúng khi mở trình đọc ngay sau khởi động; nếu không đảm bảo được thì giữ nguyên.
-- [ ] **Step 4:** Đo lại như Step 1, xóa mã đo tạm, chạy toàn bộ unit test.
-- [ ] **Step 5:** Commit `perf(startup): remove duplicate initialisation`.
+- [ ] **Step 1:** Xóa 16 dòng `init` từ `TokenManager.init` đến `SecretTagCatalogManager.init` cùng import thừa. `MyMangaDexApplication.onCreate` luôn chạy trước và đã gọi đủ; đối chiếu từng dòng trước khi xóa. Giữ nguyên các dòng `schedule` và phần còn lại.
+- [ ] **Step 2:** Chạy toàn bộ unit test và build.
+- [ ] **Step 3:** Commit `perf(startup): remove duplicate initialisation`. Claude đo lại.
 
 ### Task 7: Không băm mật khẩu Secret Mode trên luồng giao diện
 
 **Files:**
-- Modify: `S/ui/screens/secret/SecretUnlockDialog.kt:143-181`
+- Modify: `S/ui/screens/secret/SecretUnlockDialog.kt` (`submitAction`), `S/data/secret/SecretModeManager.kt` nếu cần
 
-- [ ] **Step 1:** Chạy tạo/kiểm tra mật khẩu trong `withContext(Dispatchers.Default)`; khóa nút gửi trong lúc chờ để không gửi hai lần.
-- [ ] **Step 2:** Trên hai máy ảo: đặt mật khẩu, mở khóa đúng, mở khóa sai 5 lần (phải bị khóa 30 giây).
-- [ ] **Step 3:** Commit `fix(secret): hash the password off the main thread`.
+- [ ] **Step 1:** Ba nhánh `SETUP`, `UNLOCK`, `CHANGE_PASSWORD` chạy phần băm (`setupAndUnlock`, `unlockWithPassword`, `verifyPassword`, `setPassword`) trong `withContext(Dispatchers.Default)`; cập nhật trạng thái giao diện và gọi `onSuccess()` trên luồng chính. Các kiểm tra rẻ (độ dài, khớp mật khẩu) giữ nguyên thứ tự và thông báo.
+- [ ] **Step 2:** Thêm `isSubmitting`: khóa nút gửi, nút sinh trắc học và phím Done trong lúc chờ, để không gửi hai lần và không tính hai lần nhập sai. Luôn trả về `false` trong `finally`.
+- [ ] **Step 3:** Đóng hộp thoại giữa chừng không được mở khóa: sau khi băm xong mà coroutine đã bị hủy thì không đổi trạng thái mở khóa. Vì vậy việc bật `isUnlocked` phải xảy ra sau điểm kiểm tra hủy, trên luồng chính.
+- [ ] **Step 4:** Chạy toàn bộ unit test và build. Commit `fix(secret): hash the password off the main thread`.
 
 ---
 
