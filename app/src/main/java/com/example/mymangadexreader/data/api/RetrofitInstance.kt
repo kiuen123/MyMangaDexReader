@@ -220,6 +220,7 @@ object RetrofitInstance {
             chain.proceed(request)
         }
         .authenticator(tokenAuthenticator)
+        .addInterceptor(RateLimitInterceptor())
         .addInterceptor(loggingInterceptor)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
