@@ -182,7 +182,7 @@ private fun BookmarkItemCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${bookmark.chapterTitle} · Trang ${bookmark.pageIndex + 1}",
+                    text = "Trang ${bookmark.pageIndex + 1} · ${bookmark.chapterTitle}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
