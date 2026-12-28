@@ -109,7 +109,9 @@ private suspend fun discoverManga(query: String, offset: Int, state: HomeUiState
 class HomeViewModel(
     private val fetchTags: suspend () -> Result<List<Tag>> = { MangaRepository.getMangaTags() },
     private val discover: suspend (query: String, offset: Int, state: HomeUiState) -> Result<MangaListResponse> =
-        ::discoverManga
+        ::discoverManga,
+    private val fetchStatistics: suspend (mangaIds: List<String>) -> Result<Map<String, MangaStatisticsData>> =
+        { MangaRepository.getBatchMangaStatistics(it) }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -233,7 +235,7 @@ class HomeViewModel(
         val missingIds = ids.filter { it !in _uiState.value.statisticsMap }
         if (missingIds.isEmpty()) return
         viewModelScope.launch {
-            val statsRes = MangaRepository.getBatchMangaStatistics(missingIds)
+            val statsRes = fetchStatistics(missingIds)
             if (statsRes is Result.Success && statsRes.data.isNotEmpty()) {
                 _uiState.value = _uiState.value.copy(
                     statisticsMap = _uiState.value.statisticsMap + statsRes.data
