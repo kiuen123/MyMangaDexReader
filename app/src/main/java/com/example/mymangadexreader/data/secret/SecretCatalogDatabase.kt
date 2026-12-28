@@ -44,7 +44,7 @@ interface SecretTagDao {
  * Isolated Room database for Secret Mode tag & artist catalog.
  * Completely separate from MangaDex's AppDatabase and BackupManager.
  */
-@Database(entities = [SecretTagEntity::class], version = 1, exportSchema = false)
+@Database(entities = [SecretTagEntity::class], version = 1, exportSchema = true)
 abstract class SecretCatalogDatabase : RoomDatabase() {
     abstract fun secretTagDao(): SecretTagDao
 
