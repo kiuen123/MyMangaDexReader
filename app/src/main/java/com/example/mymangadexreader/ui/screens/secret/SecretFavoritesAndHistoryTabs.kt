@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -38,12 +39,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.secret.NhentaiImageLoader
+import com.example.mymangadexreader.data.secret.SecretBookmark
+import com.example.mymangadexreader.data.secret.SecretBookmarkManager
 import com.example.mymangadexreader.data.secret.SecretGallerySummary
 import com.example.mymangadexreader.data.secret.SecretHistoryEntry
 import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
 import com.example.mymangadexreader.ui.screens.formatRelativeTime
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretFavoritesFilterTab
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretFavoritesViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -435,16 +439,27 @@ fun SecretHistoryTab(
     onOpenDetail: (Long) -> Unit
 ) {
     val entries by SecretReadingHistoryManager.entriesFlow.collectAsStateWithLifecycle()
+    val bookmarks by SecretBookmarkManager.bookmarksFlow.collectAsStateWithLifecycle()
+    var selectedSubTab by remember { mutableIntStateOf(0) } // 0 = Lịch sử, 1 = Dấu trang
     var showClearDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     if (showClearDialog) {
+        val clearingBookmarks = selectedSubTab == 1
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
-            title = { Text("Xóa lịch sử đọc?") },
-            text = { Text("Xóa toàn bộ lịch sử đọc trong khu vực riêng tư?") },
+            title = { Text(if (clearingBookmarks) "Xóa dấu trang?" else "Xóa lịch sử đọc?") },
+            text = {
+                Text(
+                    if (clearingBookmarks) "Xóa toàn bộ dấu trang trong khu vực riêng tư?"
+                    else "Xóa toàn bộ lịch sử đọc trong khu vực riêng tư?"
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    SecretReadingHistoryManager.clearAll()
+                    if (clearingBookmarks) SecretBookmarkManager.clearAll()
+                    else SecretReadingHistoryManager.clearAll()
                     showClearDialog = false
                 }) {
                     Text("Xóa hết", color = MaterialTheme.colorScheme.error)
@@ -456,61 +471,206 @@ fun SecretHistoryTab(
         )
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Surface(color = MaterialTheme.colorScheme.primaryContainer) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Đọc gần đây",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                if (entries.isNotEmpty()) {
-                    IconButton(onClick = { showClearDialog = true }) {
-                        Icon(Icons.Default.DeleteSweep, contentDescription = "Xóa hết")
+    val hasItemsInCurrentTab = if (selectedSubTab == 0) entries.isNotEmpty() else bookmarks.isNotEmpty()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Surface(color = MaterialTheme.colorScheme.primaryContainer) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Đọc gần đây",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (hasItemsInCurrentTab) {
+                            IconButton(onClick = { showClearDialog = true }) {
+                                Icon(Icons.Default.DeleteSweep, contentDescription = "Xóa hết")
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedSubTab == 0,
+                            onClick = { selectedSubTab = 0 },
+                            label = { Text("Lịch sử") }
+                        )
+                        FilterChip(
+                            selected = selectedSubTab == 1,
+                            onClick = { selectedSubTab = 1 },
+                            label = { Text("Dấu trang (${bookmarks.size})") }
+                        )
+                    }
+                }
+            }
+
+            if (selectedSubTab == 0) {
+                if (entries.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(64.dp),
+                                tint = MaterialTheme.colorScheme.outlineVariant
+                            )
+                            Text(
+                                text = "Chưa có lịch sử đọc",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(entries, key = { it.galleryId }) { entry ->
+                            SecretHistoryRow(
+                                entry = entry,
+                                onOpenReader = { onOpenReader(entry.galleryId, entry.currentPage) },
+                                onOpenDetail = { onOpenDetail(entry.galleryId) },
+                                onRemove = { SecretReadingHistoryManager.removeEntry(entry.galleryId) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (bookmarks.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bookmark,
+                                contentDescription = null,
+                                modifier = Modifier.size(64.dp),
+                                tint = MaterialTheme.colorScheme.outlineVariant
+                            )
+                            Text(
+                                text = "Chưa có dấu trang nào",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(bookmarks, key = { "${it.galleryId}:${it.pageIndex}" }) { bookmark ->
+                            SecretBookmarkRow(
+                                bookmark = bookmark,
+                                onOpenReader = { onOpenReader(bookmark.galleryId, bookmark.pageIndex) },
+                                onOpenDetail = { onOpenDetail(bookmark.galleryId) },
+                                onRemove = {
+                                    SecretBookmarkManager.delete(bookmark)
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        val res = snackbarHostState.showSnackbar(
+                                            message = "Đã xóa dấu trang",
+                                            actionLabel = "Hoàn tác",
+                                            duration = SnackbarDuration.Short
+                                        )
+                                        if (res == SnackbarResult.ActionPerformed) {
+                                            SecretBookmarkManager.save(bookmark)
+                                        }
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
 
-        if (entries.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                        tint = MaterialTheme.colorScheme.outlineVariant
-                    )
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+    }
+}
+
+@Composable
+private fun SecretBookmarkRow(
+    bookmark: SecretBookmark,
+    onOpenReader: () -> Unit,
+    onOpenDetail: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val context = LocalContext.current
+    val imageLoader = remember(context) { NhentaiImageLoader.get(context) }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenReader),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AsyncImage(
+                model = bookmark.coverUrl,
+                imageLoader = imageLoader,
+                contentDescription = bookmark.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .width(64.dp)
+                    .height(92.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenDetail)
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = bookmark.title.ifBlank { "#${bookmark.galleryId}" },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Trang ${bookmark.pageIndex + 1}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
+                )
+                if (bookmark.note.isNotBlank()) {
                     Text(
-                        text = "Chưa có lịch sử đọc",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = bookmark.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(entries, key = { it.galleryId }) { entry ->
-                    SecretHistoryRow(
-                        entry = entry,
-                        onOpenReader = { onOpenReader(entry.galleryId, entry.currentPage) },
-                        onOpenDetail = { onOpenDetail(entry.galleryId) },
-                        onRemove = { SecretReadingHistoryManager.removeEntry(entry.galleryId) }
-                    )
-                }
+            IconButton(onClick = onRemove) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = "Xóa")
             }
         }
     }

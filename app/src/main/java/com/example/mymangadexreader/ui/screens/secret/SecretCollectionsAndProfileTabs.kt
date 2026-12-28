@@ -45,6 +45,7 @@ import com.example.mymangadexreader.data.secret.NhentaiRepository
 import com.example.mymangadexreader.data.secret.NhentaiResult
 import com.example.mymangadexreader.data.secret.NhentaiSessionDto
 import com.example.mymangadexreader.data.secret.SecretAuthManager
+import com.example.mymangadexreader.data.secret.SecretBookmarkManager
 import com.example.mymangadexreader.data.secret.SecretCollection
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
 import com.example.mymangadexreader.data.secret.SecretOfflineManager
@@ -821,6 +822,7 @@ fun SecretProfileTab(
                             onClick = {
                                 NhentaiImageLoader.clearCaches(context)
                                 SecretReadingHistoryManager.clearAll()
+                                SecretBookmarkManager.clearAll()
                                 SecretFavoritesManager.clearAll()
                                 SecretAuthManager.clearSearchHistory()
                                 SecretAuthManager.clearSavedFilters()

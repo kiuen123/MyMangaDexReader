@@ -16,6 +16,7 @@ import com.example.mymangadexreader.data.api.TokenManager
 import com.example.mymangadexreader.data.local.AppDatabase
 import com.example.mymangadexreader.data.local.LegacyDataMigration
 import com.example.mymangadexreader.data.secret.SecretAuthManager
+import com.example.mymangadexreader.data.secret.SecretBookmarkManager
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
 import com.example.mymangadexreader.data.secret.SecretOfflineManager
 import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
@@ -49,6 +50,7 @@ class MyMangaDexApplication : Application() {
         SearchFilterManager.init(applicationContext)
         SecretAuthManager.init(applicationContext)
         SecretReadingHistoryManager.init()
+        SecretBookmarkManager.init()
         SecretFavoritesManager.init()
         SecretTagCatalogManager.init(applicationContext)
         SecretOfflineManager.init(applicationContext)
