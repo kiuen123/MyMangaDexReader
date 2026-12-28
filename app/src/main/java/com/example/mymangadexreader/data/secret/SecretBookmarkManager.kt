@@ -70,4 +70,24 @@ object SecretBookmarkManager {
         _bookmarksFlow.value = emptyList()
         SecretAuthManager.getSharedPrefs()?.edit()?.remove(KEY_BOOKMARKS)?.apply()
     }
+
+    internal fun mergeFromBackup(incoming: List<SecretBookmark>): Int {
+        if (incoming.isEmpty()) return 0
+        val current = _bookmarksFlow.value.toMutableList()
+        val existingKeys = current.map { it.galleryId to it.pageIndex }.toMutableSet()
+        var changed = 0
+        for (bookmark in incoming) {
+            val key = bookmark.galleryId to bookmark.pageIndex
+            if (existingKeys.add(key)) {
+                current.add(bookmark.copy(note = normalizeNote(bookmark.note)))
+                changed++
+            }
+        }
+        if (changed > 0) {
+            val next = current.sortedByDescending { it.createdAt }
+            _bookmarksFlow.value = next
+            persist(next)
+        }
+        return changed
+    }
 }

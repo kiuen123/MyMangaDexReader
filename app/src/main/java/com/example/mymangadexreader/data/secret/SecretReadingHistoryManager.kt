@@ -79,4 +79,23 @@ object SecretReadingHistoryManager {
         _entriesFlow.value = emptyList()
         SecretAuthManager.getSharedPrefs()?.edit()?.remove(KEY_ENTRIES)?.apply()
     }
+
+    internal fun mergeFromBackup(incoming: List<SecretHistoryEntry>): Int {
+        if (incoming.isEmpty()) return 0
+        val byId = _entriesFlow.value.associateBy { it.galleryId }.toMutableMap()
+        var changed = 0
+        for (entry in incoming) {
+            val existing = byId[entry.galleryId]
+            if (existing == null || entry.lastReadAt > existing.lastReadAt) {
+                byId[entry.galleryId] = entry
+                changed++
+            }
+        }
+        if (changed > 0) {
+            val next = byId.values.sortedByDescending { it.lastReadAt }.take(MAX_ENTRIES)
+            _entriesFlow.value = next
+            persist(next)
+        }
+        return changed
+    }
 }

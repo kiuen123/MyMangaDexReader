@@ -168,6 +168,9 @@ object SecretAuthManager {
 
     internal fun getSharedPrefs(): SharedPreferences? = prefs
 
+    internal val isVaultPersistent: Boolean
+        get() = prefs != null && prefs !is InMemorySharedPreferences
+
     private fun createEncryptedPrefs(context: Context): SharedPreferences? {
         return try {
             val masterKey = MasterKey.Builder(context)

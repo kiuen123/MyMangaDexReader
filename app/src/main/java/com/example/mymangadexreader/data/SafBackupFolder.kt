@@ -44,7 +44,8 @@ class SafBackupFolder(
             treeUri,
             DocumentsContract.getTreeDocumentId(treeUri)
         )
-        val docUri = DocumentsContract.createDocument(resolver, parentUri, "application/json", name)
+        val mimeType = if (name.endsWith(".bin")) "application/octet-stream" else "application/json"
+        val docUri = DocumentsContract.createDocument(resolver, parentUri, mimeType, name)
             ?: throw FileNotFoundException("Không thể tạo file sao lưu")
 
         try {

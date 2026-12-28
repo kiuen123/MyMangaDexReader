@@ -4,6 +4,7 @@ import com.example.mymangadexreader.data.AutoBackupManager
 import com.example.mymangadexreader.data.AutoBackupResult
 import com.example.mymangadexreader.data.BackupFile
 import com.example.mymangadexreader.data.BackupFolder
+import com.example.mymangadexreader.data.BackupKind
 import com.example.mymangadexreader.data.BackupManager
 import com.example.mymangadexreader.data.autoBackupFileName
 import com.example.mymangadexreader.data.backupsToDelete
@@ -198,5 +199,27 @@ class AutoBackupTest {
             assertFalse(shouldRetryBackup(AutoBackupResult.FolderUnavailable, attempt))
             assertFalse(shouldRetryBackup(AutoBackupResult.Success(1_000L), attempt))
         }
+    }
+
+    @Test
+    fun `backupsToDelete isolates MAIN and VAULT files`() {
+        val mainFiles = (1..6).map { day ->
+            BackupFile("m-$day", "mangadex_auto_2026120${day}_080000.json")
+        }
+        val vaultFiles = (1..6).map { day ->
+            BackupFile("v-$day", "mangadex_vault_2026120${day}_080000.bin")
+        }
+        val mixed = mainFiles + vaultFiles + BackupFile("other", "mangadex_backup.json")
+
+        assertEquals(listOf(mainFiles.first()), backupsToDelete(mixed, kind = BackupKind.MAIN))
+        assertEquals(listOf(vaultFiles.first()), backupsToDelete(mixed, kind = BackupKind.VAULT))
+        assertEquals(
+            "mangadex_vault_20261228_070000.bin",
+            autoBackupFileName(
+                Instant.parse("2026-12-28T00:00:00Z").toEpochMilli(),
+                ZoneId.of("Asia/Ho_Chi_Minh"),
+                kind = BackupKind.VAULT
+            )
+        )
     }
 }
