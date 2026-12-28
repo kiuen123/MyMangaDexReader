@@ -44,20 +44,6 @@ object SecretModeManager {
         _isUnlockedFlow.value = true
     }
 
-    fun setupAndUnlock(password: String, biometricEnabled: Boolean) {
-        SecretAuthManager.setPassword(password)
-        SecretAuthManager.biometricEnabled = biometricEnabled
-        _isUnlockedFlow.value = true
-    }
-
-    fun unlockWithPassword(password: String): PasswordVerifyResult {
-        val result = SecretAuthManager.verifyPassword(password)
-        if (result is PasswordVerifyResult.Success) {
-            _isUnlockedFlow.value = true
-        }
-        return result
-    }
-
     fun unlockWithBiometricSucceeded() {
         if (SecretAuthManager.isPasswordConfigured()) {
             _isUnlockedFlow.value = true
