@@ -11,6 +11,10 @@ import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 internal fun MangaData.genreNames(): List<String> =
     attributes.tags?.mapNotNull { it.attributes?.getName() }.orEmpty()
@@ -19,12 +23,23 @@ internal fun MangaData.coverUrl(): String? =
     relationships.firstOrNull { it.type == "cover_art" }?.attributes?.fileName?.let { buildCoverUrl(id, it, 512) }
 
 object OfflineCacheManager {
+    private const val CACHE_RETENTION_MS = 60L * 24L * 60L * 60L * 1000L
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var db: AppDatabase? = null
     private val gson = Gson()
 
     fun init(context: Context) {
         if (db == null) {
-            db = AppDatabase.getInstance(context)
+            val database = AppDatabase.getInstance(context)
+            db = database
+            val cutoff = System.currentTimeMillis() - CACHE_RETENTION_MS
+            scope.launch {
+                try {
+                    database.offlineCacheDao().deleteMangaBefore(cutoff)
+                    database.offlineCacheDao().deleteChaptersBefore(cutoff)
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 

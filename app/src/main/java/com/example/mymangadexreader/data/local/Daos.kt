@@ -160,6 +160,12 @@ interface OfflineCacheDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertChapters(entity: CachedChaptersEntity)
+
+    @Query("DELETE FROM cached_manga WHERE cachedAt < :cutoff AND mangaId NOT IN (SELECT mangaId FROM downloaded_chapters)")
+    suspend fun deleteMangaBefore(cutoff: Long)
+
+    @Query("DELETE FROM cached_chapters WHERE cachedAt < :cutoff AND mangaId NOT IN (SELECT mangaId FROM downloaded_chapters)")
+    suspend fun deleteChaptersBefore(cutoff: Long)
 }
 
 @Dao
