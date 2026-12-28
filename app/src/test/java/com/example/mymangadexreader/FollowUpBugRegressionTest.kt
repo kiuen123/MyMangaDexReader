@@ -10,6 +10,7 @@ import com.example.mymangadexreader.data.UpdateNotificationManager
 import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MangaListResponse
+import com.example.mymangadexreader.data.model.MangaStatisticsData
 import com.example.mymangadexreader.data.model.Tag
 import com.example.mymangadexreader.data.repository.Result
 import com.example.mymangadexreader.data.repository.TrackedMangaItem
@@ -454,6 +455,7 @@ class FollowUpBugRegressionTest {
     @Test
     fun `home reset clears previous results when new filter fails`() = withMainDispatcher {
         var calls = 0
+        val statsCalls = mutableListOf<List<String>>()
         val viewModel = HomeViewModel(
             fetchTags = { Result.Success(emptyList()) },
             discover = { _, _, _ ->
@@ -461,10 +463,18 @@ class FollowUpBugRegressionTest {
                     1 -> mangaListPage(listOf("m1", "m2"), total = 10)
                     else -> Result.Error("offline")
                 }
+            },
+            fetchStatistics = { ids ->
+                statsCalls.add(ids)
+                Result.Success(ids.associateWith { MangaStatisticsData(follows = 10) })
             }
         )
         try {
             assertEquals(listOf("m1", "m2"), viewModel.uiState.value.mangaList.map { it.id })
+            assertEquals(listOf(listOf("m1", "m2")), statsCalls)
+            assertEquals(setOf("m1", "m2"), viewModel.uiState.value.statisticsMap.keys)
+            assertEquals(10, viewModel.uiState.value.statisticsMap["m1"]?.follows)
+            assertEquals(10, viewModel.uiState.value.statisticsMap["m2"]?.follows)
             viewModel.selectSortOption(MangaSortOption.entries.first { it != viewModel.uiState.value.sortOption })
 
             val state = viewModel.uiState.value
@@ -483,6 +493,7 @@ class FollowUpBugRegressionTest {
     @Test
     fun `home load more stops after error until retryLoadMore is called`() = withMainDispatcher {
         var calls = 0
+        val statsCalls = mutableListOf<List<String>>()
         val viewModel = HomeViewModel(
             fetchTags = { Result.Success(emptyList()) },
             discover = { _, _, _ ->
@@ -491,6 +502,10 @@ class FollowUpBugRegressionTest {
                     2 -> Result.Error("timeout")
                     else -> mangaListPage(listOf("m2"), total = 10)
                 }
+            },
+            fetchStatistics = { ids ->
+                statsCalls.add(ids)
+                Result.Success(ids.associateWith { MangaStatisticsData(follows = 20) })
             }
         )
         try {
@@ -507,6 +522,10 @@ class FollowUpBugRegressionTest {
             assertEquals(3, calls)
             assertFalse(viewModel.uiState.value.loadMoreFailed)
             assertEquals(listOf("m1", "m2"), viewModel.uiState.value.mangaList.map { it.id })
+            assertEquals(listOf(listOf("m1"), listOf("m2")), statsCalls)
+            assertEquals(setOf("m1", "m2"), viewModel.uiState.value.statisticsMap.keys)
+            assertEquals(20, viewModel.uiState.value.statisticsMap["m1"]?.follows)
+            assertEquals(20, viewModel.uiState.value.statisticsMap["m2"]?.follows)
         } finally {
             viewModel.viewModelScope.cancel()
         }
