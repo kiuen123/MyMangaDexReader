@@ -40,6 +40,10 @@ object SecretModeManager {
         return current
     }
 
+    internal fun markUnlocked() {
+        _isUnlockedFlow.value = true
+    }
+
     fun setupAndUnlock(password: String, biometricEnabled: Boolean) {
         SecretAuthManager.setPassword(password)
         SecretAuthManager.biometricEnabled = biometricEnabled
