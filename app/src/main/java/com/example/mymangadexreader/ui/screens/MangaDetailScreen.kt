@@ -715,13 +715,19 @@ private fun MangaDetailContent(
         val tags = manga.attributes.tags?.filter { it.attributes != null }
         if (!tags.isNullOrEmpty()) {
             item {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     tags.take(5).forEach { tag ->
                         SuggestionChip(onClick = {}, label = {
-                            Text(tag.attributes!!.getName(), style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = tag.attributes!!.getName(),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         })
                     }
                 }
