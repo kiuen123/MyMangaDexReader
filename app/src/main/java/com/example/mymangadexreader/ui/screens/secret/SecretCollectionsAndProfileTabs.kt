@@ -1,5 +1,8 @@
 ﻿package com.example.mymangadexreader.ui.screens.secret
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,10 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.secret.NhentaiApiKeyDto
 import com.example.mymangadexreader.data.secret.NhentaiImageLoader
 import com.example.mymangadexreader.data.secret.NhentaiLanguageFilter
@@ -49,10 +54,13 @@ import com.example.mymangadexreader.data.secret.SecretBackupManager
 import com.example.mymangadexreader.data.secret.SecretBookmarkManager
 import com.example.mymangadexreader.data.secret.SecretCollection
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
+import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.data.secret.SecretOfflineManager
 import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
 import com.example.mymangadexreader.data.secret.SecretTagCatalogManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -456,10 +464,24 @@ fun SecretProfileTab(
     var allowSaveGallery by remember { mutableStateOf(SecretAuthManager.allowSaveToGallery) }
     var blurBlacklisted by remember { mutableStateOf(SecretAuthManager.blurBlacklistedInsteadOfHide) }
     var amoledTheme by remember { mutableStateOf(SecretAuthManager.secretAmoledTheme) }
+    val mainAutoBackupEnabled = AppPreferences.autoBackupEnabled
+    var encryptedBackupEnabled by remember { mutableStateOf(SecretBackupManager.isEnabled) }
+    var showEnableBackupDialog by remember { mutableStateOf(false) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var isRestoringBackup by remember { mutableStateOf(false) }
     var showChangePwd by remember { mutableStateOf(false) }
     var showKeysSessionsDialog by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingRestoreUri = uri
+        }
+    }
 
     LaunchedEffect(statusMessage) {
         val msg = statusMessage ?: return@LaunchedEffect
@@ -482,6 +504,51 @@ fun SecretProfileTab(
         AccountSecurityManagementDialog(
             onMessage = { statusMessage = it },
             onDismiss = { showKeysSessionsDialog = false }
+        )
+    }
+
+    if (showEnableBackupDialog) {
+        EnableEncryptedBackupDialog(
+            onDismiss = { showEnableBackupDialog = false },
+            onConfirm = { password ->
+                val ok = withContext(Dispatchers.Default) {
+                    SecretBackupManager.enable(password)
+                }
+                showEnableBackupDialog = false
+                if (ok) {
+                    encryptedBackupEnabled = true
+                    statusMessage = "Đã bật sao lưu mã hóa"
+                } else {
+                    encryptedBackupEnabled = false
+                    statusMessage = "Kho mã hóa không khả dụng trên thiết bị này, không thể bật sao lưu mã hóa"
+                }
+            }
+        )
+    }
+
+    pendingRestoreUri?.let { uri ->
+        RestoreEncryptedBackupDialog(
+            isRestoring = isRestoringBackup,
+            onDismiss = {
+                if (!isRestoringBackup) pendingRestoreUri = null
+            },
+            onConfirm = { password ->
+                if (!isRestoringBackup) {
+                    isRestoringBackup = true
+                    scope.launch {
+                        try {
+                            val res = SecretBackupManager.restore(context, uri, password)
+                            pendingRestoreUri = null
+                            statusMessage = res.fold(
+                                onSuccess = { count -> "Đã khôi phục $count mục" },
+                                onFailure = { err -> err.message ?: "Khôi phục thất bại" }
+                            )
+                        } finally {
+                            isRestoringBackup = false
+                        }
+                    }
+                }
+            }
         )
     }
 
@@ -718,6 +785,56 @@ fun SecretProfileTab(
                     }
                 }
 
+                // Encrypted Backup
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Sao lưu mã hóa", fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Sao lưu mã hóa", fontWeight = FontWeight.Medium)
+                                Text(
+                                    "Ghi kèm mỗi lần tự động sao lưu, vào cùng thư mục",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = encryptedBackupEnabled,
+                                enabled = mainAutoBackupEnabled,
+                                onCheckedChange = { checked ->
+                                    if (checked) {
+                                        showEnableBackupDialog = true
+                                    } else {
+                                        SecretBackupManager.disable()
+                                        encryptedBackupEnabled = false
+                                        statusMessage = "Đã tắt sao lưu mã hóa"
+                                    }
+                                }
+                            )
+                        }
+                        if (!mainAutoBackupEnabled) {
+                            Text(
+                                text = "Hãy bật Tự động sao lưu trong Cài đặt ứng dụng trước",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                SecretModeManager.suppressNextAutoLock()
+                                restoreBackupLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Khôi phục từ file")
+                        }
+                    }
+                }
+
                 // Security & Data Cleanup
                 Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -825,6 +942,7 @@ fun SecretProfileTab(
                                 SecretReadingHistoryManager.clearAll()
                                 SecretBookmarkManager.clearAll()
                                 SecretBackupManager.disable()
+                                encryptedBackupEnabled = false
                                 SecretFavoritesManager.clearAll()
                                 SecretAuthManager.clearSearchHistory()
                                 SecretAuthManager.clearSavedFilters()
@@ -1057,6 +1175,142 @@ private fun AccountSecurityManagementDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Đóng") }
+        }
+    )
+}
+
+@Composable
+private fun EnableEncryptedBackupDialog(
+    onDismiss: () -> Unit,
+    onConfirm: suspend (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var isSaving by remember { mutableStateOf(false) }
+
+    val tooShort = password.length < 8
+    val mismatch = confirmPassword.isNotEmpty() && password != confirmPassword
+    val canConfirm = !isSaving && !tooShort && password == confirmPassword
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        title = { Text("Bật sao lưu mã hóa", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Quên mật khẩu này thì không thể khôi phục. Không nên trùng với mật khẩu mở khóa.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Mật khẩu sao lưu (tối thiểu 8 ký tự)") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it },
+                    label = { Text("Nhập lại mật khẩu sao lưu") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    isError = mismatch,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (mismatch) {
+                    Text(
+                        text = "Hai mật khẩu chưa khớp",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = canConfirm,
+                onClick = {
+                    isSaving = true
+                    scope.launch {
+                        try {
+                            onConfirm(password)
+                        } finally {
+                            isSaving = false
+                        }
+                    }
+                }
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Đang bật...")
+                } else {
+                    Text("Bật")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !isSaving, onClick = onDismiss) {
+                Text("Hủy")
+            }
+        }
+    )
+}
+
+@Composable
+private fun RestoreEncryptedBackupDialog(
+    isRestoring: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var password by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Khôi phục từ file mã hóa", fontWeight = FontWeight.Bold) },
+        text = {
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Mật khẩu sao lưu") },
+                singleLine = true,
+                enabled = !isRestoring,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(
+                enabled = !isRestoring && password.isNotEmpty(),
+                onClick = { onConfirm(password) }
+            ) {
+                if (isRestoring) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Đang khôi phục...")
+                } else {
+                    Text("Khôi phục")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !isRestoring, onClick = onDismiss) {
+                Text("Hủy")
+            }
         }
     )
 }
