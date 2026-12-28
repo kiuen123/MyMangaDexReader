@@ -7,6 +7,7 @@ import com.example.mymangadexreader.data.BackupFolder
 import com.example.mymangadexreader.data.BackupManager
 import com.example.mymangadexreader.data.autoBackupFileName
 import com.example.mymangadexreader.data.backupsToDelete
+import com.example.mymangadexreader.data.worker.shouldRetryBackup
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -166,5 +167,19 @@ class AutoBackupTest {
     fun `export json excludes autoBackup settings`() {
         val json = BackupManager.exportToJson()
         assertFalse(json.contains("autoBackup"))
+    }
+
+    @Test
+    fun `only temporary failures retry up to twice`() {
+        val failed = AutoBackupResult.Failed("lỗi tạm thời")
+        assertTrue(shouldRetryBackup(failed, attempt = 0))
+        assertTrue(shouldRetryBackup(failed, attempt = 1))
+        assertFalse(shouldRetryBackup(failed, attempt = 2))
+        assertFalse(shouldRetryBackup(failed, attempt = 3))
+
+        listOf(0, 1, 2, 5).forEach { attempt ->
+            assertFalse(shouldRetryBackup(AutoBackupResult.FolderUnavailable, attempt))
+            assertFalse(shouldRetryBackup(AutoBackupResult.Success(1_000L), attempt))
+        }
     }
 }

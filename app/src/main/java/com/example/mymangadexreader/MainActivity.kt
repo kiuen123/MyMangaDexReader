@@ -46,6 +46,7 @@ import com.example.mymangadexreader.data.secret.SecretFavoritesManager
 import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
 import com.example.mymangadexreader.data.secret.SecretTagCatalogManager
+import com.example.mymangadexreader.data.worker.AutoBackupWorker
 import com.example.mymangadexreader.data.worker.ChapterUpdateWorker
 import com.example.mymangadexreader.navigation.AppNavGraph
 import com.example.mymangadexreader.ui.components.AppUpdateDialog
@@ -97,6 +98,11 @@ class MainActivity : FragmentActivity() {
             applicationContext,
             AppPreferences.backgroundUpdatesEnabled,
             AppPreferences.backgroundUpdateIntervalHours
+        )
+        AutoBackupWorker.schedule(
+            applicationContext,
+            AppPreferences.autoBackupEnabled,
+            AppPreferences.autoBackupIntervalHours
         )
         AppUpdateManager.cleanupOldApks(applicationContext)
 
