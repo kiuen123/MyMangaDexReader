@@ -34,6 +34,11 @@ object AppPreferences {
     private const val KEY_HIDE_IN_RECENTS = "hide_in_recents"
     private const val KEY_AUTO_CHECK_APP_UPDATE = "auto_check_app_update"
     private const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
+    private const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
+    private const val KEY_AUTO_BACKUP_INTERVAL_HOURS = "auto_backup_interval_hours"
+    private const val KEY_AUTO_BACKUP_FOLDER_URI = "auto_backup_folder_uri"
+    private const val KEY_LAST_AUTO_BACKUP_AT = "last_auto_backup_at"
+    private const val KEY_LAST_AUTO_BACKUP_ERROR = "last_auto_backup_error"
 
     private lateinit var prefs: SharedPreferences
 
@@ -157,6 +162,40 @@ object AppPreferences {
                 prefs.edit().apply {
                     if (value.isNullOrBlank()) remove(KEY_SKIPPED_UPDATE_VERSION)
                     else putString(KEY_SKIPPED_UPDATE_VERSION, value)
+                }.apply()
+            }
+        }
+
+    var autoBackupEnabled: Boolean
+        get() = if (::prefs.isInitialized) prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false) else false
+        set(value) { if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_AUTO_BACKUP_ENABLED, value).apply() }
+
+    var autoBackupIntervalHours: Long
+        get() = if (::prefs.isInitialized) prefs.getLong(KEY_AUTO_BACKUP_INTERVAL_HOURS, 24L) else 24L
+        set(value) { if (::prefs.isInitialized) prefs.edit().putLong(KEY_AUTO_BACKUP_INTERVAL_HOURS, value).apply() }
+
+    var autoBackupFolderUri: String?
+        get() = if (::prefs.isInitialized) prefs.getString(KEY_AUTO_BACKUP_FOLDER_URI, null) else null
+        set(value) {
+            if (::prefs.isInitialized) {
+                prefs.edit().apply {
+                    if (value.isNullOrBlank()) remove(KEY_AUTO_BACKUP_FOLDER_URI)
+                    else putString(KEY_AUTO_BACKUP_FOLDER_URI, value)
+                }.apply()
+            }
+        }
+
+    var lastAutoBackupAt: Long
+        get() = if (::prefs.isInitialized) prefs.getLong(KEY_LAST_AUTO_BACKUP_AT, 0L) else 0L
+        set(value) { if (::prefs.isInitialized) prefs.edit().putLong(KEY_LAST_AUTO_BACKUP_AT, value).apply() }
+
+    var lastAutoBackupError: String?
+        get() = if (::prefs.isInitialized) prefs.getString(KEY_LAST_AUTO_BACKUP_ERROR, null) else null
+        set(value) {
+            if (::prefs.isInitialized) {
+                prefs.edit().apply {
+                    if (value.isNullOrBlank()) remove(KEY_LAST_AUTO_BACKUP_ERROR)
+                    else putString(KEY_LAST_AUTO_BACKUP_ERROR, value)
                 }.apply()
             }
         }

@@ -1,5 +1,8 @@
 package com.example.mymangadexreader.data
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -41,7 +44,68 @@ internal fun backupsToDelete(files: List<BackupFile>, keep: Int = 5): List<Backu
 }
 
 object AutoBackupManager {
+    internal const val FOLDER_UNAVAILABLE_MESSAGE = "Không truy cập được thư mục, hãy chọn lại"
+    private const val RW_URI_FLAGS =
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
     private val backupMutex = Mutex()
+
+    fun hasFolderAccess(context: Context): Boolean {
+        val savedUri = AppPreferences.autoBackupFolderUri ?: return false
+        val targetUri = Uri.parse(savedUri)
+        return context.contentResolver.persistedUriPermissions.any { permission ->
+            permission.uri == targetUri && permission.isReadPermission && permission.isWritePermission
+        }
+    }
+
+    fun selectFolder(context: Context, treeUri: Uri) {
+        val resolver = context.contentResolver
+        val oldUri = AppPreferences.autoBackupFolderUri
+        resolver.takePersistableUriPermission(treeUri, RW_URI_FLAGS)
+        AppPreferences.autoBackupFolderUri = treeUri.toString()
+        AppPreferences.lastAutoBackupError = null
+        if (!oldUri.isNullOrBlank() && oldUri != treeUri.toString()) {
+            runCatching {
+                resolver.releasePersistableUriPermission(Uri.parse(oldUri), RW_URI_FLAGS)
+            }
+        }
+    }
+
+    suspend fun backUpNow(context: Context): AutoBackupResult {
+        val appContext = context.applicationContext
+        AppPreferences.init(appContext)
+        ReadingHistoryManager.init(appContext)
+        SearchFilterManager.init(appContext)
+
+        if (!hasFolderAccess(appContext)) {
+            AppPreferences.lastAutoBackupError = FOLDER_UNAVAILABLE_MESSAGE
+            return AutoBackupResult.FolderUnavailable
+        }
+
+        val savedUri = AppPreferences.autoBackupFolderUri ?: run {
+            AppPreferences.lastAutoBackupError = FOLDER_UNAVAILABLE_MESSAGE
+            return AutoBackupResult.FolderUnavailable
+        }
+        val folder = SafBackupFolder(appContext.contentResolver, Uri.parse(savedUri))
+        val result = runBackup(
+            folder = folder,
+            content = { BackupManager.exportToJson(appContext) },
+            now = System.currentTimeMillis()
+        )
+        when (result) {
+            is AutoBackupResult.Success -> {
+                AppPreferences.lastAutoBackupAt = result.at
+                AppPreferences.lastAutoBackupError = null
+            }
+            AutoBackupResult.FolderUnavailable -> {
+                AppPreferences.lastAutoBackupError = FOLDER_UNAVAILABLE_MESSAGE
+            }
+            is AutoBackupResult.Failed -> {
+                AppPreferences.lastAutoBackupError = result.message
+            }
+        }
+        return result
+    }
 
     internal suspend fun runBackup(
         folder: BackupFolder,

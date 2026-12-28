@@ -4,6 +4,7 @@ import com.example.mymangadexreader.data.AutoBackupManager
 import com.example.mymangadexreader.data.AutoBackupResult
 import com.example.mymangadexreader.data.BackupFile
 import com.example.mymangadexreader.data.BackupFolder
+import com.example.mymangadexreader.data.BackupManager
 import com.example.mymangadexreader.data.autoBackupFileName
 import com.example.mymangadexreader.data.backupsToDelete
 import kotlinx.coroutines.async
@@ -11,6 +12,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -158,5 +160,11 @@ class AutoBackupTest {
 
         assertEquals(listOf(AutoBackupResult.Success(t1), AutoBackupResult.Success(t2)), results)
         assertEquals(1, maxConcurrentWrites.get())
+    }
+
+    @Test
+    fun `export json excludes autoBackup settings`() {
+        val json = BackupManager.exportToJson()
+        assertFalse(json.contains("autoBackup"))
     }
 }
