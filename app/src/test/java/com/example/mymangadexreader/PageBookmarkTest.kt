@@ -1,10 +1,13 @@
 package com.example.mymangadexreader
 
 import com.example.mymangadexreader.data.BackupManager
+import com.example.mymangadexreader.data.ChapterNavigationManager
 import com.example.mymangadexreader.data.PageBookmarkManager
 import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.local.PageBookmarkEntity
 import com.example.mymangadexreader.data.normalizeNote
+import com.example.mymangadexreader.ui.viewmodel.ReaderUiState
+import com.example.mymangadexreader.ui.viewmodel.bookmarkFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -73,6 +76,44 @@ class PageBookmarkTest {
         """.trimIndent()
         val res = BackupManager.importFromJson(legacyJson)
         assertTrue(res.isSuccess)
+    }
+
+    @Test
+    fun `bookmarkFor builds entity when mangaId and pageIndex are valid`() {
+        val state = ReaderUiState(
+            chapterId = "ch-1",
+            chapterTitle = "Chương 1",
+            pages = listOf("p0", "p1", "p2")
+        )
+        val nav = ChapterNavigationManager.Snapshot(
+            mangaId = "m-1",
+            mangaTitle = "One Piece"
+        )
+
+        val entity = bookmarkFor(state, nav, "https://example.com/c.jpg", pageIndex = 1, note = "  hay quá  ")
+        assertNotNull(entity)
+        assertEquals("ch-1", entity?.chapterId)
+        assertEquals(1, entity?.pageIndex)
+        assertEquals("m-1", entity?.mangaId)
+        assertEquals("One Piece", entity?.mangaTitle)
+        assertEquals("Chương 1", entity?.chapterTitle)
+        assertEquals("https://example.com/c.jpg", entity?.coverUrl)
+        assertEquals("hay quá", entity?.note)
+    }
+
+    @Test
+    fun `bookmarkFor returns null when mangaId missing or pageIndex out of range`() {
+        val state = ReaderUiState(
+            chapterId = "ch-1",
+            chapterTitle = "Chương 1",
+            pages = listOf("p0", "p1")
+        )
+        val navNoManga = ChapterNavigationManager.Snapshot(mangaId = null, mangaTitle = "Test")
+        val navWithManga = ChapterNavigationManager.Snapshot(mangaId = "m-1", mangaTitle = "Test")
+
+        assertNull(bookmarkFor(state, navNoManga, null, pageIndex = 0, note = ""))
+        assertNull(bookmarkFor(state, navWithManga, null, pageIndex = -1, note = ""))
+        assertNull(bookmarkFor(state, navWithManga, null, pageIndex = 2, note = ""))
     }
 
     private fun sampleBookmark(

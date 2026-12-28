@@ -16,6 +16,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Forum
@@ -47,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.example.mymangadexreader.data.ChapterNavigationManager
+import com.example.mymangadexreader.data.PageBookmarkManager
 import com.example.mymangadexreader.ui.components.ReportDialog
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.reader.PageReadingMode
@@ -173,11 +176,74 @@ fun ReaderScreen(
 
     if (longPressedPage != null) {
         val (pageNum, pageUrl) = longPressedPage!!
+        val pageIndex = pageNum - 1
+        val bookmarks by PageBookmarkManager.bookmarksFlow.collectAsStateWithLifecycle()
+        val existingBookmark = remember(bookmarks, uiState.chapterId, pageIndex) {
+            bookmarks.firstOrNull { it.chapterId == uiState.chapterId && it.pageIndex == pageIndex }
+        }
+        var noteText by remember(uiState.chapterId, pageIndex) {
+            mutableStateOf(existingBookmark?.note.orEmpty())
+        }
         AlertDialog(
             onDismissRequest = { longPressedPage = null },
             title = { Text("Trang $pageNum") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (uiState.hasMangaId) {
+                        OutlinedTextField(
+                            value = noteText,
+                            onValueChange = { noteText = it.take(200) },
+                            label = { Text("Ghi chú (không bắt buộc)") },
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (existingBookmark == null) {
+                            Button(
+                                onClick = {
+                                    viewModel.saveBookmark(pageIndex, noteText)
+                                    longPressedPage = null
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Đã đánh dấu trang $pageNum")
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Bookmark, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Đánh dấu trang")
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    viewModel.saveBookmark(pageIndex, noteText)
+                                    longPressedPage = null
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Đã lưu ghi chú")
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Bookmark, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Lưu ghi chú")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.deleteBookmark(pageIndex)
+                                    longPressedPage = null
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Đã bỏ đánh dấu trang $pageNum")
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.BookmarkRemove, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Bỏ đánh dấu")
+                            }
+                        }
+                        HorizontalDivider()
+                    }
                     FilledTonalButton(
                         onClick = {
                             longPressedPage = null
