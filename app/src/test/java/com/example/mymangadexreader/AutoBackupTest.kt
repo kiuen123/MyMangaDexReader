@@ -94,6 +94,23 @@ class AutoBackupTest {
     }
 
     @Test
+    fun `just written backup is kept even when existing backups have future dates`() = runTest {
+        val futureExisting = (1..5).map { day ->
+            BackupFile("future-$day", "mangadex_auto_2099010${day}_080000.json")
+        }
+        val folder = FakeFolder(futureExisting)
+        val now = Instant.parse("2026-12-28T00:00:00Z").toEpochMilli()
+        val expectedName = autoBackupFileName(now)
+
+        val result = AutoBackupManager.runBackup(folder, { """{"version":2}""" }, now)
+
+        assertEquals(AutoBackupResult.Success(now), result)
+        assertEquals(5, folder.files.size)
+        assertTrue(folder.files.any { it.name == expectedName })
+        assertTrue(folder.files.none { it.name == futureExisting.first().name })
+    }
+
+    @Test
     fun `a failed write deletes nothing`() = runTest {
         val existing = (1..6).map { day ->
             BackupFile("id-$day", "mangadex_auto_2026120${day}_080000.json")

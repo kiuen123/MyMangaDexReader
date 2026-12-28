@@ -35,12 +35,22 @@ private val AUTO_BACKUP_FILE_FORMATTER: DateTimeFormatter =
 internal fun autoBackupFileName(now: Long, zone: ZoneId = ZoneId.systemDefault()): String =
     AUTO_BACKUP_FILE_FORMATTER.format(Instant.ofEpochMilli(now).atZone(zone))
 
-internal fun backupsToDelete(files: List<BackupFile>, keep: Int = 5): List<BackupFile> {
+internal fun backupsToDelete(
+    files: List<BackupFile>,
+    keep: Int = 5,
+    protectedName: String? = null
+): List<BackupFile> {
     val autoFiles = files
         .filter { AUTO_BACKUP_NAME_REGEX.matches(it.name) }
         .sortedBy { it.name }
     val excess = autoFiles.size - keep.coerceAtLeast(0)
-    return if (excess > 0) autoFiles.take(excess) else emptyList()
+    if (excess <= 0) return emptyList()
+    val candidates = if (protectedName != null) {
+        autoFiles.filterNot { it.name == protectedName }
+    } else {
+        autoFiles
+    }
+    return candidates.take(excess)
 }
 
 object AutoBackupManager {
@@ -113,9 +123,10 @@ object AutoBackupManager {
         now: Long
     ): AutoBackupResult = backupMutex.withLock {
         withContext(Dispatchers.IO) {
+            val writtenName = autoBackupFileName(now)
             try {
                 val json = content()
-                folder.write(autoBackupFileName(now), json)
+                folder.write(writtenName, json)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: SecurityException) {
@@ -129,7 +140,7 @@ object AutoBackupManager {
             }
 
             try {
-                backupsToDelete(folder.list()).forEach { oldFile ->
+                backupsToDelete(folder.list(), protectedName = writtenName).forEach { oldFile ->
                     try {
                         folder.delete(oldFile)
                     } catch (e: CancellationException) {
