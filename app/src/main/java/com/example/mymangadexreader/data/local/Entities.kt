@@ -134,3 +134,15 @@ data class ReadingStatsSessionEntity(
     val tagsJson: String = "[]",
     val recordedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "page_bookmarks", primaryKeys = ["chapterId", "pageIndex"])
+data class PageBookmarkEntity(
+    val chapterId: String,
+    val pageIndex: Int,
+    val mangaId: String,
+    val mangaTitle: String,
+    val chapterTitle: String,
+    val coverUrl: String? = null,
+    val note: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)

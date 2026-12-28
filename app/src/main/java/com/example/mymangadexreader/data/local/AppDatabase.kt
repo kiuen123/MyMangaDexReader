@@ -1,6 +1,7 @@
 package com.example.mymangadexreader.data.local
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -16,9 +17,11 @@ import androidx.room.RoomDatabase
         MangaReaderSettingsEntity::class,
         CachedMangaEntity::class,
         CachedChaptersEntity::class,
-        ReadingStatsSessionEntity::class
+        ReadingStatsSessionEntity::class,
+        PageBookmarkEntity::class
     ],
-    version = 1,
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -30,6 +33,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun mangaReaderSettingsDao(): MangaReaderSettingsDao
     abstract fun offlineCacheDao(): OfflineCacheDao
     abstract fun readingStatsDao(): ReadingStatsDao
+    abstract fun pageBookmarkDao(): PageBookmarkDao
 
     companion object {
         @Volatile

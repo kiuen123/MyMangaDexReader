@@ -176,3 +176,21 @@ interface ReadingStatsDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(entities: List<ReadingStatsSessionEntity>)
 }
+
+@Dao
+interface PageBookmarkDao {
+    @Query("SELECT * FROM page_bookmarks ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<PageBookmarkEntity>>
+
+    @Query("SELECT * FROM page_bookmarks ORDER BY createdAt DESC")
+    suspend fun getAll(): List<PageBookmarkEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: PageBookmarkEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMissing(entities: List<PageBookmarkEntity>)
+
+    @Query("DELETE FROM page_bookmarks WHERE chapterId = :chapterId AND pageIndex = :pageIndex")
+    suspend fun delete(chapterId: String, pageIndex: Int)
+}
