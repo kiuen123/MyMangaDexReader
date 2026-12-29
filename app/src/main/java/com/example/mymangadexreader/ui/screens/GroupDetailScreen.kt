@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Verified
@@ -22,6 +21,10 @@ import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.ScanlationGroupData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
+import com.example.mymangadexreader.ui.components.AppTopBar
+import com.example.mymangadexreader.ui.components.ErrorState
+import com.example.mymangadexreader.ui.components.LoginRequiredDialog
+import com.example.mymangadexreader.ui.components.TopBarTitle
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -85,43 +88,19 @@ fun GroupDetailScreen(
     }
 
     if (showAuthDialog) {
-        AlertDialog(
-            onDismissRequest = { showAuthDialog = false },
-            title = { Text("Yêu cầu đăng nhập") },
-            text = { Text("Bạn cần đăng nhập MangaDex để theo dõi nhóm dịch.") },
-            confirmButton = {
-                Button(onClick = {
-                    showAuthDialog = false
-                    onLoginClick()
-                }) { Text("Đăng nhập") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAuthDialog = false }) { Text("Để sau") }
-            }
+        LoginRequiredDialog(
+            message = "Bạn cần đăng nhập MangaDex để theo dõi nhóm dịch.",
+            onLogin = onLoginClick,
+            onDismiss = { showAuthDialog = false }
         )
     }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = group?.attributes?.name ?: groupName,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            )
+            AppTopBar(onBack = onBack) {
+                TopBarTitle(text = group?.attributes?.name ?: groupName)
+            }
         }
     ) { paddingValues ->
         Box(
@@ -132,19 +111,11 @@ fun GroupDetailScreen(
             when {
                 isLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 error != null && group == null -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center).padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = error ?: "Lỗi",
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Button(onClick = { reloadTrigger++ }) {
-                            Text("Thử lại")
-                        }
-                    }
+                    ErrorState(
+                        message = error ?: "Lỗi",
+                        onRetry = { reloadTrigger++ },
+                        modifier = Modifier.align(Alignment.Center).padding(16.dp)
+                    )
                 }
                 else -> {
                     LazyColumn(

@@ -3,13 +3,10 @@ package com.example.mymangadexreader.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.*
@@ -26,6 +23,13 @@ import com.example.mymangadexreader.data.model.MdListData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
 import com.example.mymangadexreader.data.repository.withinContentFilter
+import com.example.mymangadexreader.ui.components.AppTopBar
+import com.example.mymangadexreader.ui.components.CoverGrid
+import com.example.mymangadexreader.ui.components.CoverGridStyle
+import com.example.mymangadexreader.ui.components.ErrorState
+import com.example.mymangadexreader.ui.components.LoginRequiredDialog
+import com.example.mymangadexreader.ui.components.MangaCard
+import com.example.mymangadexreader.ui.components.TopBarTitle
 import kotlinx.coroutines.launch
 
 object MdListLinkParser {
@@ -45,18 +49,6 @@ internal fun <R, T> listTabState(result: Result<R>, items: (R) -> List<T>): List
     is Result.Success -> ListTabState(items = items(result.data))
     is Result.Error -> ListTabState(error = result.message)
     is Result.Loading -> ListTabState(isLoading = true)
-}
-
-@Composable
-private fun LoadError(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = message,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(16.dp)
-        )
-        Button(onClick = onRetry) { Text("Thử lại") }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,48 +107,18 @@ fun PublicMdListScreen(
     }
 
     if (showAuthDialog) {
-        AlertDialog(
-            onDismissRequest = { showAuthDialog = false },
-            title = { Text("Yêu cầu đăng nhập") },
-            text = { Text("Bạn cần đăng nhập MangaDex để theo dõi danh sách này.") },
-            confirmButton = {
-                Button(onClick = {
-                    showAuthDialog = false
-                    onLoginClick()
-                }) { Text("Đăng nhập") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAuthDialog = false }) { Text("Để sau") }
-            }
+        LoginRequiredDialog(
+            message = "Bạn cần đăng nhập MangaDex để theo dõi danh sách này.",
+            onLogin = onLoginClick,
+            onDismiss = { showAuthDialog = false }
         )
     }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = listData?.attributes?.name ?: "MDList công khai",
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        listData?.let {
-                            Text(
-                                text = "${it.getMangaCount()} truyện • ${if (it.attributes.visibility == "public") "Công khai" else "Riêng tư"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                },
+            AppTopBar(
+                onBack = onBack,
                 actions = {
                     IconButton(
                         enabled = !isTogglingFollow,
@@ -187,11 +149,15 @@ fun PublicMdListScreen(
                             contentDescription = "Theo dõi danh sách"
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                }
+            ) {
+                TopBarTitle(
+                    text = listData?.attributes?.name ?: "MDList công khai",
+                    subtitle = listData?.let {
+                        "${it.getMangaCount()} truyện • ${if (it.attributes.visibility == "public") "Công khai" else "Riêng tư"}"
+                    }
                 )
-            )
+            }
         }
     ) { paddingValues ->
         Column(
@@ -215,19 +181,25 @@ fun PublicMdListScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     isLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                    error != null -> LoadError(
+                    error != null -> ErrorState(
                         message = error ?: "Lỗi",
                         onRetry = { listReload++ },
-                        modifier = Modifier.align(Alignment.Center)
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                        spacing = 16.dp
                     )
                     selectedTab == 0 -> {
                         if (mangaTab.isLoading) {
                             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                         } else if (mangaTab.error != null) {
-                            LoadError(
+                            ErrorState(
                                 message = mangaTab.error ?: "Lỗi",
                                 onRetry = { mangaReload++ },
-                                modifier = Modifier.align(Alignment.Center)
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                                spacing = 16.dp
                             )
                         } else if (mangaTab.items.isEmpty()) {
                             Text(
@@ -236,12 +208,7 @@ fun PublicMdListScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(minSize = 150.dp),
-                                contentPadding = PaddingValues(8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                            CoverGrid(style = CoverGridStyle.Compact) {
                                 items(mangaTab.items, key = { it.id }) { manga ->
                                     MangaCard(manga = manga, onClick = { onMangaClick(manga.id) })
                                 }
@@ -252,10 +219,13 @@ fun PublicMdListScreen(
                         if (feedTab.isLoading) {
                             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                         } else if (feedTab.error != null) {
-                            LoadError(
+                            ErrorState(
                                 message = feedTab.error ?: "Lỗi",
                                 onRetry = { feedReload++ },
-                                modifier = Modifier.align(Alignment.Center)
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                                spacing = 16.dp
                             )
                         } else if (feedTab.items.isEmpty()) {
                             Text(

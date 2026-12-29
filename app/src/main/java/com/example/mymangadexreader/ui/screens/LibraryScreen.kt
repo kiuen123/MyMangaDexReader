@@ -1,8 +1,6 @@
 package com.example.mymangadexreader.ui.screens
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -13,18 +11,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
+import coil.imageLoader
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MangaStatus
 import com.example.mymangadexreader.data.model.buildCoverUrl
+import com.example.mymangadexreader.ui.components.CoverCardBody
+import com.example.mymangadexreader.ui.components.CoverGrid
+import com.example.mymangadexreader.ui.components.CoverGridStyle
 import com.example.mymangadexreader.ui.components.GuestLoginPrompt
 import com.example.mymangadexreader.ui.viewmodel.LibraryViewModel
 
@@ -198,11 +198,8 @@ fun LibraryTab(
                     }
 
                     else -> {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 160.dp),
-                            contentPadding = PaddingValues(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        CoverGrid(
+                            style = CoverGridStyle.Comfortable,
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(uiState.mangaList, key = { it.id }) { manga ->
@@ -231,33 +228,20 @@ private fun LibraryMangaCard(manga: MangaData, onClick: () -> Unit) {
         shape = RoundedCornerShape(10.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Column {
-            AsyncImage(
-                model = coverUrl,
-                contentDescription = manga.attributes.getTitle(),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
-            )
-            Column(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-            ) {
+        CoverCardBody(
+            coverUrl = coverUrl,
+            title = manga.attributes.getTitle(),
+            imageLoader = LocalContext.current.imageLoader,
+            cornerRadius = 10.dp,
+            titleStyle = MaterialTheme.typography.bodySmall,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            manga.attributes.status?.let {
                 Text(
-                    text = manga.attributes.getTitle(),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    text = it.replaceFirstChar { c -> c.uppercase() },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                manga.attributes.status?.let {
-                    Text(
-                        text = it.replaceFirstChar { c -> c.uppercase() },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
     }

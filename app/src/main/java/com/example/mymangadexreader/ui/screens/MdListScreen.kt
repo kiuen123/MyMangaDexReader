@@ -3,8 +3,6 @@ package com.example.mymangadexreader.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -29,7 +27,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mymangadexreader.data.model.MdListData
+import com.example.mymangadexreader.ui.components.CoverGrid
+import com.example.mymangadexreader.ui.components.CoverGridStyle
+import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.GuestLoginPrompt
+import com.example.mymangadexreader.ui.components.MangaCard
 import com.example.mymangadexreader.ui.viewmodel.MdListViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -152,7 +154,8 @@ fun MdListTab(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -221,17 +224,14 @@ fun MdListTab(
                                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                             }
                             uiState.error != null -> {
-                                Column(
-                                    modifier = Modifier.align(Alignment.Center),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = uiState.error ?: "Lỗi",
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.padding(16.dp)
-                                    )
-                                    Button(onClick = viewModel::loadLists) { Text("Thử lại") }
-                                }
+                                ErrorState(
+                                    message = uiState.error ?: "Lỗi",
+                                    onRetry = viewModel::loadLists,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                                    spacing = 16.dp
+                                )
                             }
                             uiState.lists.isEmpty() && uiState.followedLists.isEmpty() -> {
                                 Column(
@@ -328,19 +328,14 @@ fun MdListTab(
                                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                             }
                             uiState.mangaError != null -> {
-                                Column(
-                                    modifier = Modifier.align(Alignment.Center),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        uiState.mangaError ?: "Lỗi",
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.padding(16.dp)
-                                    )
-                                    Button(onClick = { viewModel.selectList(uiState.selectedList!!) }) {
-                                        Text("Thử lại")
-                                    }
-                                }
+                                ErrorState(
+                                    message = uiState.mangaError ?: "Lỗi",
+                                    onRetry = { viewModel.selectList(uiState.selectedList!!) },
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                                    spacing = 16.dp
+                                )
                             }
                             uiState.listManga.isEmpty() -> {
                                 Text(
@@ -350,12 +345,7 @@ fun MdListTab(
                                 )
                             }
                             else -> {
-                                LazyVerticalGrid(
-                                    columns = GridCells.Adaptive(minSize = 150.dp),
-                                    contentPadding = PaddingValues(8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                CoverGrid(style = CoverGridStyle.Compact) {
                                     items(uiState.listManga, key = { it.id }) { manga ->
                                         Box {
                                             MangaCard(

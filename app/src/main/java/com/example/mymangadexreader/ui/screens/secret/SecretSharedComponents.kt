@@ -29,7 +29,8 @@ import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.secret.NhentaiImageLoader
 import com.example.mymangadexreader.data.secret.SecretAuthManager
 import com.example.mymangadexreader.data.secret.SecretGallerySummary
-import java.util.Locale
+import com.example.mymangadexreader.ui.components.CoverCardBody
+import com.example.mymangadexreader.ui.util.formatCompactCount
 
 @Composable
 fun SecretAmoledTheme(content: @Composable () -> Unit) {
@@ -80,25 +81,16 @@ fun SecretGalleryCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         shape = RoundedCornerShape(12.dp)
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-            ) {
-                val imageModifier = if (isBlacklisted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Modifier.fillMaxSize().blur(18.dp)
-                } else {
-                    Modifier.fillMaxSize()
-                }
-                AsyncImage(
-                    model = item.coverUrl,
-                    imageLoader = imageLoader,
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = imageModifier
-                )
+        CoverCardBody(
+            coverUrl = item.coverUrl,
+            title = item.title,
+            imageLoader = imageLoader,
+            coverModifier = if (isBlacklisted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Modifier.blur(18.dp)
+            } else {
+                Modifier
+            },
+            coverOverlay = {
                 if (isBlacklisted) {
                     Box(
                         modifier = Modifier
@@ -127,49 +119,41 @@ fun SecretGalleryCard(
                     }
                 }
             }
-            Column(modifier = Modifier.padding(8.dp)) {
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                if (item.numPages > 0) {
+                    Text(
+                        text = "${item.numPages} trang",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                item.language?.takeIf { it.isNotBlank() }?.let { lang ->
+                    Text(
+                        text = languageFlagOrCode(lang),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (item.numFavorites > 0) {
                 Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    text = "♥ ${formatCompactCount(item.numFavorites)} • #${item.id}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(top = 2.dp)
-                ) {
-                    if (item.numPages > 0) {
-                        Text(
-                            text = "${item.numPages} trang",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    item.language?.takeIf { it.isNotBlank() }?.let { lang ->
-                        Text(
-                            text = languageFlagOrCode(lang),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                if (item.numFavorites > 0) {
-                    Text(
-                        text = "♥ ${formatCompactCount(item.numFavorites)} • #${item.id}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1
-                    )
-                } else {
-                    Text(
-                        text = "#${item.id}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
+            } else {
+                Text(
+                    text = "#${item.id}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -217,10 +201,4 @@ fun languageFlagOrCode(lang: String): String = when (lang.lowercase()) {
     "vietnamese" -> "🇻🇳 VI"
     "korean" -> "🇰🇷 KO"
     else -> lang.take(4).uppercase()
-}
-
-fun formatCompactCount(count: Int): String = when {
-    count >= 1_000_000 -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
-    count >= 1_000 -> String.format(Locale.US, "%.1fK", count / 1_000.0)
-    else -> count.toString()
 }

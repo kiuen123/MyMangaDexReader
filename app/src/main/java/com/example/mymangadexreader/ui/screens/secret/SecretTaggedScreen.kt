@@ -2,14 +2,10 @@ package com.example.mymangadexreader.ui.screens.secret
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.*
@@ -23,6 +19,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mymangadexreader.data.secret.NhentaiSortOption
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
+import com.example.mymangadexreader.ui.components.AppTopBar
+import com.example.mymangadexreader.ui.components.CoverGrid
+import com.example.mymangadexreader.ui.components.CoverGridStyle
+import com.example.mymangadexreader.ui.components.LoadMoreEffect
+import com.example.mymangadexreader.ui.components.TopBarTitle
+import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretTaggedViewModel
 import kotlinx.coroutines.launch
 
@@ -49,17 +51,13 @@ fun SecretTaggedScreen(
         viewModel.load(tagId, tagName)
     }
 
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val layoutInfo = gridState.layoutInfo
-            val total = layoutInfo.totalItemsCount
-            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+    LoadMoreEffect(
+        state = gridState,
+        shouldLoad = { lastVisible, total ->
             total > 0 && lastVisible >= total - 4 && uiState.hasMore && !uiState.isLoading && !uiState.isLoadingMore
-        }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) viewModel.loadMore()
-    }
+        },
+        onLoadMore = viewModel::loadMore
+    )
 
     if (showCloudflareDialog) {
         NhentaiCloudflareWebViewDialog(
@@ -74,20 +72,8 @@ fun SecretTaggedScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "#$tagName",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                },
+            AppTopBar(
+                onBack = onBack,
                 actions = {
                     IconButton(onClick = {
                         val added = SecretFavoritesManager.toggleFavoriteArtist(tagId, tagName)
@@ -103,11 +89,10 @@ fun SecretTaggedScreen(
                             contentDescription = "Lưu tác giả yêu thích"
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            )
+                }
+            ) {
+                TopBarTitle(text = "#$tagName")
+            }
         }
     ) { paddingValues ->
         Column(
@@ -153,13 +138,10 @@ fun SecretTaggedScreen(
                         )
                     }
                     else -> {
-                        LazyVerticalGrid(
-                            state = gridState,
-                            columns = GridCells.Adaptive(minSize = 160.dp),
-                            contentPadding = PaddingValues(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize()
+                        CoverGrid(
+                            style = CoverGridStyle.Comfortable,
+                            modifier = Modifier.fillMaxSize(),
+                            state = gridState
                         ) {
                             items(uiState.galleries, key = { it.id }) { gallery ->
                                 SecretGalleryCard(
@@ -167,16 +149,10 @@ fun SecretTaggedScreen(
                                     onClick = { onGalleryClick(gallery.id) }
                                 )
                             }
-                            if (uiState.isLoadingMore) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                                    }
-                                }
-                            }
+                            loadMoreFooter(
+                                isLoading = uiState.isLoadingMore,
+                                indicatorSize = 28.dp
+                            )
                         }
                     }
                 }
