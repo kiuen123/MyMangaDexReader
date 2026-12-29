@@ -345,6 +345,7 @@ fun AllMangaTab(
                             onRetry = viewModel::retry,
                             modifier = Modifier
                                 .align(Alignment.Center)
+                                .fillMaxWidth()
                                 .padding(start = 16.dp, top = 16.dp, end = 16.dp),
                             spacing = 16.dp
                         )
@@ -396,6 +397,7 @@ fun AllMangaTab(
                             onRetry = viewModel::retry,
                             modifier = Modifier
                                 .align(Alignment.Center)
+                                .fillMaxWidth()
                                 .padding(start = 16.dp, top = 16.dp, end = 16.dp),
                             spacing = 16.dp
                         )
@@ -451,6 +453,7 @@ fun AllMangaTab(
                                 onRetry = viewModel::retry,
                                 modifier = Modifier
                                     .align(Alignment.Center)
+                                    .fillMaxWidth()
                                     .padding(start = 16.dp, top = 16.dp, end = 16.dp),
                                 spacing = 16.dp
                             )
