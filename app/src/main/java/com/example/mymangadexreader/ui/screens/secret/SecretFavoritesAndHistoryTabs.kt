@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -44,6 +43,7 @@ import com.example.mymangadexreader.data.secret.SecretBookmarkManager
 import com.example.mymangadexreader.data.secret.SecretGallerySummary
 import com.example.mymangadexreader.data.secret.SecretHistoryEntry
 import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
+import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.util.formatRelativeTime
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretFavoritesFilterTab
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretFavoritesViewModel
@@ -410,16 +410,10 @@ fun SecretFavoritesTab(
                                     onLongClick = { itemToRemove = item }
                                 )
                             }
-                            if (isCloudTab && uiState.isLoadingMoreCloud) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                                    }
-                                }
-                            }
+                            loadMoreFooter(
+                                isLoading = isCloudTab && uiState.isLoadingMoreCloud,
+                                indicatorSize = 28.dp
+                            )
                         }
                     }
                 }

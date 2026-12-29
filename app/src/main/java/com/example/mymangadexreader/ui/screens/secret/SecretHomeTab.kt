@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -42,6 +41,7 @@ import com.example.mymangadexreader.data.secret.NhentaiRepository
 import com.example.mymangadexreader.data.secret.NhentaiSortOption
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
 import com.example.mymangadexreader.data.secret.SecretTagCatalogManager
+import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretHomeViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -292,18 +292,10 @@ fun SecretHomeTab(
                                     isBlacklisted = NhentaiRepository.isGalleryBlacklisted(gallery)
                                 )
                             }
-                            if (uiState.isLoadingMore) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                                    }
-                                }
-                            }
+                            loadMoreFooter(
+                                isLoading = uiState.isLoadingMore,
+                                indicatorSize = 28.dp
+                            )
                         }
                     }
                 }

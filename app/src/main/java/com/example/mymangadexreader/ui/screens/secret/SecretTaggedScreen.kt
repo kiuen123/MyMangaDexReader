@@ -3,7 +3,6 @@ package com.example.mymangadexreader.ui.screens.secret
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -23,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mymangadexreader.data.secret.NhentaiSortOption
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
+import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretTaggedViewModel
 import kotlinx.coroutines.launch
 
@@ -167,16 +167,10 @@ fun SecretTaggedScreen(
                                     onClick = { onGalleryClick(gallery.id) }
                                 )
                             }
-                            if (uiState.isLoadingMore) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                                    }
-                                }
-                            }
+                            loadMoreFooter(
+                                isLoading = uiState.isLoadingMore,
+                                indicatorSize = 28.dp
+                            )
                         }
                     }
                 }

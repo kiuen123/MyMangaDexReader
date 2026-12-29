@@ -5,7 +5,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -47,6 +46,7 @@ import com.example.mymangadexreader.data.model.Tag
 import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
+import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.util.formatCompactCount
 import com.example.mymangadexreader.ui.viewmodel.HomeSearchMode
 import com.example.mymangadexreader.ui.viewmodel.HomeViewModel
@@ -495,33 +495,11 @@ fun AllMangaTab(
                                         onClick = { onMangaClick(manga.id) }
                                     )
                                 }
-                                if (uiState.isLoadingMore) {
-                                    item(span = { GridItemSpan(maxLineSpan) }) {
-                                        Box(
-                                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            CircularProgressIndicator(modifier = Modifier.size(32.dp))
-                                        }
-                                    }
-                                } else if (uiState.loadMoreFailed) {
-                                    item(span = { GridItemSpan(maxLineSpan) }) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                text = uiState.error ?: "Không thể tải thêm truyện",
-                                                color = MaterialTheme.colorScheme.error,
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                            Button(onClick = viewModel::retryLoadMore) {
-                                                Text("Thử lại")
-                                            }
-                                        }
-                                    }
-                                }
+                                loadMoreFooter(
+                                    isLoading = uiState.isLoadingMore,
+                                    error = if (uiState.loadMoreFailed) uiState.error ?: "Không thể tải thêm truyện" else null,
+                                    onRetry = viewModel::retryLoadMore
+                                )
                             }
                         }
                     }

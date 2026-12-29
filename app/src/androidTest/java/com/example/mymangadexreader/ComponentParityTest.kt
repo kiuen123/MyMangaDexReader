@@ -5,8 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,11 +20,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.example.mymangadexreader.ui.components.ErrorState
+import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.theme.MyMangaDexReaderTheme
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -83,6 +93,25 @@ class ComponentParityTest {
                 color = MaterialTheme.colorScheme.error
             )
             Button(onClick = onRetry) { Text("Thử lại") }
+        }
+    }
+
+    private fun LazyGridScope.legacyLoadMoreError(message: String, onRetry: () -> Unit) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = message,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = onRetry) {
+                    Text("Thử lại")
+                }
+            }
         }
     }
 
@@ -191,5 +220,69 @@ class ComponentParityTest {
                 }
             }
         )
+    }
+
+    @Test
+    fun loadMoreFooterErrorMatchesLegacy() {
+        assertSamePixels(
+            old = {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxWidth().height(120.dp)
+                ) {
+                    legacyLoadMoreError("Không thể tải thêm truyện", {})
+                }
+            },
+            new = {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxWidth().height(120.dp)
+                ) {
+                    loadMoreFooter(
+                        isLoading = false,
+                        error = "Không thể tải thêm truyện",
+                        onRetry = {}
+                    )
+                }
+            }
+        )
+    }
+
+    @Test
+    fun loadMoreFooterDefaultIndicatorIs32Dp() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MyMangaDexReaderTheme {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.width(320.dp).height(120.dp)
+                ) {
+                    loadMoreFooter(isLoading = true)
+                }
+            }
+        }
+        rule.mainClock.advanceTimeByFrame()
+        rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
+            .assertWidthIsEqualTo(32.dp)
+            .assertHeightIsEqualTo(32.dp)
+    }
+
+    @Test
+    fun loadMoreFooterSecretIndicatorIs28Dp() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MyMangaDexReaderTheme {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.width(320.dp).height(120.dp)
+                ) {
+                    loadMoreFooter(isLoading = true, indicatorSize = 28.dp)
+                }
+            }
+        }
+        rule.mainClock.advanceTimeByFrame()
+        rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
+            .assertWidthIsEqualTo(28.dp)
+            .assertHeightIsEqualTo(28.dp)
     }
 }
