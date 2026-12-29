@@ -1,6 +1,5 @@
 package com.example.mymangadexreader
 
-import androidx.compose.foundation.background
 import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -57,6 +56,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -133,17 +133,20 @@ class ComponentParityTest {
         new: @Composable () -> Unit,
         boxWidth: Dp = 320.dp
     ) {
+        var showNew by mutableStateOf(false)
         rule.setContent {
             MyMangaDexReaderTheme {
                 val bg = MaterialTheme.colorScheme.background
-                Column(Modifier.background(bg)) {
-                    Box(Modifier.testTag("old").width(boxWidth).background(bg)) { old() }
-                    Box(Modifier.testTag("new").width(boxWidth).background(bg)) { new() }
+                Box(Modifier.testTag("box").width(boxWidth).background(bg)) {
+                    if (showNew) new() else old()
                 }
             }
         }
-        val a = rule.onNodeWithTag("old").captureToImage().asAndroidBitmap()
-        val b = rule.onNodeWithTag("new").captureToImage().asAndroidBitmap()
+        rule.waitForIdle()
+        val a = rule.onNodeWithTag("box").captureToImage().asAndroidBitmap()
+        rule.runOnIdle { showNew = true }
+        rule.waitForIdle()
+        val b = rule.onNodeWithTag("box").captureToImage().asAndroidBitmap()
         assertTrue("Giao diện khác bản cũ", a.sameAs(b))
     }
 
@@ -1133,6 +1136,16 @@ class ComponentParityTest {
         assertSamePixels(
             old = { LegacyMangaCard(manga = manga, statistics = stats, onClick = {}) },
             new = { MangaCard(manga = manga, statistics = stats, onClick = {}) },
+            boxWidth = 140.dp
+        )
+    }
+
+    @Test
+    fun legacyLibraryMangaCardMatchesItself() {
+        val manga = sampleManga("Naruto", status = "completed")
+        assertSamePixels(
+            old = { LegacyLibraryMangaCard(manga = manga, onClick = {}) },
+            new = { LegacyLibraryMangaCard(manga = manga, onClick = {}) },
             boxWidth = 140.dp
         )
     }
