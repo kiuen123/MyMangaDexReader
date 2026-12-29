@@ -25,8 +25,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.secret.NhentaiImageLoader
 import com.example.mymangadexreader.data.secret.SecretBookmark
 import com.example.mymangadexreader.data.secret.SecretBookmarkManager
@@ -43,6 +40,8 @@ import com.example.mymangadexreader.data.secret.SecretHistoryEntry
 import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
 import com.example.mymangadexreader.ui.components.CoverGrid
 import com.example.mymangadexreader.ui.components.CoverGridStyle
+import com.example.mymangadexreader.ui.components.CoverListRow
+import com.example.mymangadexreader.ui.components.CoverThumbnail
 import com.example.mymangadexreader.ui.components.LoadMoreEffect
 import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.util.formatRelativeTime
@@ -615,50 +614,46 @@ private fun SecretBookmarkRow(
             .clickable(onClick = onOpenReader),
         shape = RoundedCornerShape(12.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            AsyncImage(
-                model = bookmark.coverUrl,
-                imageLoader = imageLoader,
-                contentDescription = bookmark.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .width(64.dp)
-                    .height(92.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenDetail)
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = bookmark.title.ifBlank { "#${bookmark.galleryId}" },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+        CoverListRow(
+            cover = {
+                CoverThumbnail(
+                    url = bookmark.coverUrl,
+                    contentDescription = bookmark.title,
+                    width = 64.dp,
+                    height = 92.dp,
+                    imageLoader = imageLoader,
+                    modifier = Modifier.clickable(onClick = onOpenDetail)
                 )
-                Text(
-                    text = "Trang ${bookmark.pageIndex + 1}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1
-                )
-                if (bookmark.note.isNotBlank()) {
-                    Text(
-                        text = bookmark.note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            },
+            contentPadding = 10.dp,
+            textSpacing = 2.dp,
+            trailing = {
+                IconButton(onClick = onRemove) {
+                    Icon(Icons.Default.DeleteOutline, contentDescription = "Xóa")
                 }
             }
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = "Xóa")
+        ) {
+            Text(
+                text = bookmark.title.ifBlank { "#${bookmark.galleryId}" },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Trang ${bookmark.pageIndex + 1}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1
+            )
+            if (bookmark.note.isNotBlank()) {
+                Text(
+                    text = bookmark.note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -680,47 +675,42 @@ private fun SecretHistoryRow(
             .clickable(onClick = onOpenReader),
         shape = RoundedCornerShape(12.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        CoverListRow(
+            cover = {
+                CoverThumbnail(
+                    url = entry.coverUrl,
+                    contentDescription = entry.title,
+                    width = 64.dp,
+                    height = 92.dp,
+                    imageLoader = imageLoader,
+                    modifier = Modifier.clickable(onClick = onOpenDetail)
+                )
+            },
+            contentPadding = 10.dp,
+            trailing = {
+                IconButton(onClick = onRemove) {
+                    Icon(Icons.Default.DeleteOutline, contentDescription = "Xóa")
+                }
+            }
         ) {
-            AsyncImage(
-                model = entry.coverUrl,
-                imageLoader = imageLoader,
-                contentDescription = entry.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .width(64.dp)
-                    .height(92.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenDetail)
+            Text(
+                text = entry.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = entry.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "#${entry.galleryId} • Trang ${entry.currentPage + 1}/${entry.numPages.coerceAtLeast(1)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = formatRelativeTime(entry.lastReadAt),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = "Xóa")
-            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "#${entry.galleryId} • Trang ${entry.currentPage + 1}/${entry.numPages.coerceAtLeast(1)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = formatRelativeTime(entry.lastReadAt),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

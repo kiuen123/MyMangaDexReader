@@ -16,17 +16,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
+import coil.imageLoader
 import com.example.mymangadexreader.data.PageBookmarkManager
 import com.example.mymangadexreader.data.ReadingHistoryEntry
 import com.example.mymangadexreader.data.local.PageBookmarkEntity
 import com.example.mymangadexreader.ui.components.AppTopBar
+import com.example.mymangadexreader.ui.components.CoverListRow
+import com.example.mymangadexreader.ui.components.CoverThumbnail
 import com.example.mymangadexreader.ui.components.TopBarTitle
 import kotlinx.coroutines.launch
 
@@ -130,73 +132,66 @@ private fun BookmarkItemCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (!bookmark.coverUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = bookmark.coverUrl,
-                    contentDescription = bookmark.mangaTitle,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(width = 56.dp, height = 80.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(width = 56.dp, height = 80.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
+        CoverListRow(
+            cover = {
+                if (!bookmark.coverUrl.isNullOrBlank()) {
+                    CoverThumbnail(
+                        url = bookmark.coverUrl,
+                        contentDescription = bookmark.mangaTitle,
+                        width = 56.dp,
+                        height = 80.dp,
+                        imageLoader = LocalContext.current.imageLoader,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 56.dp, height = 80.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bookmark,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            contentPadding = 12.dp,
+            textSpacing = 4.dp,
+            trailing = {
+                IconButton(onClick = onDelete) {
                     Icon(
-                        imageVector = Icons.Default.Bookmark,
-                        contentDescription = null,
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Xóa dấu trang",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+        ) {
+            Text(
+                text = bookmark.mangaTitle.ifBlank { "MangaDex" },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Trang ${bookmark.pageIndex + 1} · ${bookmark.chapterTitle}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (bookmark.note.isNotBlank()) {
                 Text(
-                    text = bookmark.mangaTitle.ifBlank { "MangaDex" },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Trang ${bookmark.pageIndex + 1} · ${bookmark.chapterTitle}",
+                    text = bookmark.note,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
-                )
-                if (bookmark.note.isNotBlank()) {
-                    Text(
-                        text = bookmark.note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Xóa dấu trang",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

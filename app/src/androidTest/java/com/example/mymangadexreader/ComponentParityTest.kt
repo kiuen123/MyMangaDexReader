@@ -31,16 +31,25 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -78,16 +87,22 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.imageLoader
 import com.example.mymangadexreader.data.LanguagePreference
+import com.example.mymangadexreader.data.ReadingHistoryEntry
+import com.example.mymangadexreader.data.local.PageBookmarkEntity
 import com.example.mymangadexreader.data.model.MangaAttributes
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MangaRatingStats
 import com.example.mymangadexreader.data.model.MangaStatisticsData
 import com.example.mymangadexreader.data.secret.NhentaiImageLoader
+import com.example.mymangadexreader.data.secret.SecretBookmark
 import com.example.mymangadexreader.data.secret.SecretGallerySummary
+import com.example.mymangadexreader.data.secret.SecretHistoryEntry
 import com.example.mymangadexreader.ui.components.AppTopBar
 import com.example.mymangadexreader.ui.components.CoverCardBody
 import com.example.mymangadexreader.ui.components.CoverGrid
 import com.example.mymangadexreader.ui.components.CoverGridStyle
+import com.example.mymangadexreader.ui.components.CoverListRow
+import com.example.mymangadexreader.ui.components.CoverThumbnail
 import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.LoadMoreEffect
 import com.example.mymangadexreader.ui.components.LoginRequiredDialog
@@ -100,6 +115,7 @@ import com.example.mymangadexreader.ui.screens.secret.SecretGalleryCard
 import com.example.mymangadexreader.ui.screens.secret.languageFlagOrCode
 import com.example.mymangadexreader.ui.theme.MyMangaDexReaderTheme
 import com.example.mymangadexreader.ui.util.formatCompactCount
+import com.example.mymangadexreader.ui.util.formatRelativeTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
@@ -1220,6 +1236,347 @@ class ComponentParityTest {
             old = { LegacySecretGalleryCard(item = item, onClick = {}, isBlacklisted = true) },
             new = { SecretGalleryCard(item = item, onClick = {}, isBlacklisted = true) },
             boxWidth = 140.dp
+        )
+    }
+
+    private val oldTimestamp = 1_700_000_000_000L
+
+    @Test
+    fun recentlyReadItemMatchesLegacy() {
+        val entry = ReadingHistoryEntry(
+            mangaId = "m1",
+            mangaTitle = "Một tên truyện rất dài trong lịch sử đọc để kiểm tra xuống hai dòng",
+            coverUrl = null,
+            chapterId = "c1",
+            chapterTitle = "Ch.12 - Chương dài để kiểm tra cắt dòng",
+            currentPage = 4,
+            totalPages = 24,
+            lastReadAt = oldTimestamp
+        )
+        assertSamePixels(
+            old = {
+                Surface(modifier = Modifier.fillMaxWidth(), onClick = {}) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AsyncImage(
+                            model = entry.coverUrl,
+                            contentDescription = entry.mangaTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(64.dp).height(90.dp).clip(RoundedCornerShape(8.dp))
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(entry.mangaTitle, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(entry.chapterTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                LinearProgressIndicator(
+                                    progress = { 5f / 24f },
+                                    modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                )
+                                Text("5/24", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(formatRelativeTime(entry.lastReadAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FilledTonalIconButton(onClick = {}) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = "Tiếp tục đọc", modifier = Modifier.size(22.dp))
+                            }
+                            IconButton(onClick = {}) {
+                                Icon(Icons.Default.Delete, contentDescription = "Xóa khỏi lịch sử", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            new = {
+                Surface(modifier = Modifier.fillMaxWidth(), onClick = {}) {
+                    CoverListRow(
+                        cover = { CoverThumbnail(entry.coverUrl, entry.mangaTitle, 64.dp, 90.dp, LocalContext.current.imageLoader) },
+                        contentPadding = 12.dp,
+                        textSpacing = 4.dp,
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                FilledTonalIconButton(onClick = {}) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = "Tiếp tục đọc", modifier = Modifier.size(22.dp))
+                                }
+                                IconButton(onClick = {}) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Xóa khỏi lịch sử", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    ) {
+                        Text(entry.mangaTitle, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(entry.chapterTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LinearProgressIndicator(
+                                progress = { 5f / 24f },
+                                modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            Text("5/24", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(formatRelativeTime(entry.lastReadAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                    }
+                }
+            }
+        )
+    }
+
+    @Test
+    fun bookmarkItemCardWithNoteMatchesLegacy() {
+        val bookmark = PageBookmarkEntity(
+            mangaId = "m1",
+            mangaTitle = "Tên truyện dấu trang dài để kiểm tra hai dòng",
+            coverUrl = null,
+            chapterId = "c1",
+            chapterTitle = "Ch.10 - Đoạn hay",
+            pageIndex = 7,
+            note = "Cảnh chiến đấu rất đẹp",
+            createdAt = oldTimestamp
+        )
+        assertSamePixels(
+            old = {
+                Card(onClick = {}, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.size(width = 56.dp, height = 80.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Bookmark, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(bookmark.mangaTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("Trang ${bookmark.pageIndex + 1} · ${bookmark.chapterTitle}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(bookmark.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = {}) {
+                            Icon(Icons.Default.Delete, contentDescription = "Xóa dấu trang", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            },
+            new = {
+                Card(onClick = {}, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    CoverListRow(
+                        cover = {
+                            Box(
+                                modifier = Modifier.size(width = 56.dp, height = 80.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Bookmark, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        contentPadding = 12.dp,
+                        textSpacing = 4.dp,
+                        trailing = {
+                            IconButton(onClick = {}) {
+                                Icon(Icons.Default.Delete, contentDescription = "Xóa dấu trang", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    ) {
+                        Text(bookmark.mangaTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("Trang ${bookmark.pageIndex + 1} · ${bookmark.chapterTitle}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(bookmark.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        )
+    }
+
+    @Test
+    fun bookmarkItemCardWithoutNoteMatchesLegacy() {
+        val bookmark = PageBookmarkEntity(
+            mangaId = "m1",
+            mangaTitle = "Tên truyện dấu trang ngắn",
+            coverUrl = null,
+            chapterId = "c1",
+            chapterTitle = "Ch.2",
+            pageIndex = 0,
+            note = "",
+            createdAt = oldTimestamp
+        )
+        assertSamePixels(
+            old = {
+                Card(onClick = {}, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.size(width = 56.dp, height = 80.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Bookmark, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(bookmark.mangaTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("Trang ${bookmark.pageIndex + 1} · ${bookmark.chapterTitle}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = {}) {
+                            Icon(Icons.Default.Delete, contentDescription = "Xóa dấu trang", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            },
+            new = {
+                Card(onClick = {}, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    CoverListRow(
+                        cover = {
+                            Box(
+                                modifier = Modifier.size(width = 56.dp, height = 80.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Bookmark, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        contentPadding = 12.dp,
+                        textSpacing = 4.dp,
+                        trailing = {
+                            IconButton(onClick = {}) {
+                                Icon(Icons.Default.Delete, contentDescription = "Xóa dấu trang", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    ) {
+                        Text(bookmark.mangaTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("Trang ${bookmark.pageIndex + 1} · ${bookmark.chapterTitle}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        )
+    }
+
+    @Test
+    fun trackedMangaUpdateCardMatchesLegacy() {
+        val manga = sampleManga("Tên truyện theo dõi dài để kiểm tra cập nhật", status = "ongoing", lastChapter = "42")
+        assertSamePixels(
+            old = {
+                Card(modifier = Modifier.fillMaxWidth().clickable {}, shape = RoundedCornerShape(12.dp), elevation = CardDefaults.cardElevation(defaultElevation = 4.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AsyncImage(model = null, contentDescription = manga.attributes.getTitle(), contentScale = ContentScale.Crop, modifier = Modifier.width(64.dp).height(92.dp).clip(RoundedCornerShape(8.dp)))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(manga.attributes.getTitle(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Badge(containerColor = MaterialTheme.colorScheme.error) { Text("MỚI", color = MaterialTheme.colorScheme.onError) }
+                            }
+                            Text("Ch.42", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            SuggestionChip(onClick = {}, label = { Text("Thư viện", style = MaterialTheme.typography.labelSmall) })
+                        }
+                    }
+                }
+            },
+            new = {
+                Card(modifier = Modifier.fillMaxWidth().clickable {}, shape = RoundedCornerShape(12.dp), elevation = CardDefaults.cardElevation(defaultElevation = 4.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    CoverListRow(
+                        cover = { CoverThumbnail(null, manga.attributes.getTitle(), 64.dp, 92.dp, LocalContext.current.imageLoader) },
+                        contentPadding = 10.dp,
+                        textSpacing = 4.dp
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(manga.attributes.getTitle(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Badge(containerColor = MaterialTheme.colorScheme.error) { Text("MỚI", color = MaterialTheme.colorScheme.onError) }
+                        }
+                        Text("Ch.42", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        SuggestionChip(onClick = {}, label = { Text("Thư viện", style = MaterialTheme.typography.labelSmall) })
+                    }
+                }
+            }
+        )
+    }
+
+    @Test
+    fun secretBookmarkRowMatchesLegacy() {
+        val bookmark = SecretBookmark(
+            galleryId = 999L,
+            title = "Tiêu đề dấu trang riêng tư rất dài để xuống dòng",
+            coverUrl = "",
+            pageIndex = 5,
+            note = "Ghi chú mẫu",
+            createdAt = oldTimestamp
+        )
+        assertSamePixels(
+            old = {
+                val loader = NhentaiImageLoader.get(LocalContext.current)
+                Card(modifier = Modifier.fillMaxWidth().clickable {}, shape = RoundedCornerShape(12.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AsyncImage(model = bookmark.coverUrl, imageLoader = loader, contentDescription = bookmark.title, contentScale = ContentScale.Crop, modifier = Modifier.width(64.dp).height(92.dp).clip(RoundedCornerShape(8.dp)).clickable {})
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(bookmark.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("Trang ${bookmark.pageIndex + 1}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                            Text(bookmark.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = {}) { Icon(Icons.Default.DeleteOutline, contentDescription = "Xóa") }
+                    }
+                }
+            },
+            new = {
+                val loader = NhentaiImageLoader.get(LocalContext.current)
+                Card(modifier = Modifier.fillMaxWidth().clickable {}, shape = RoundedCornerShape(12.dp)) {
+                    CoverListRow(
+                        cover = { CoverThumbnail(bookmark.coverUrl, bookmark.title, 64.dp, 92.dp, loader, Modifier.clickable {}) },
+                        contentPadding = 10.dp,
+                        textSpacing = 2.dp,
+                        trailing = { IconButton(onClick = {}) { Icon(Icons.Default.DeleteOutline, contentDescription = "Xóa") } }
+                    ) {
+                        Text(bookmark.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("Trang ${bookmark.pageIndex + 1}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                        Text(bookmark.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        )
+    }
+
+    @Test
+    fun secretHistoryRowMatchesLegacy() {
+        val entry = SecretHistoryEntry(
+            galleryId = 888L,
+            title = "Tiêu đề lịch sử riêng tư rất dài để xuống hai dòng",
+            coverUrl = "",
+            currentPage = 2,
+            numPages = 30,
+            lastReadAt = oldTimestamp
+        )
+        assertSamePixels(
+            old = {
+                val loader = NhentaiImageLoader.get(LocalContext.current)
+                Card(modifier = Modifier.fillMaxWidth().clickable {}, shape = RoundedCornerShape(12.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AsyncImage(model = entry.coverUrl, imageLoader = loader, contentDescription = entry.title, contentScale = ContentScale.Crop, modifier = Modifier.width(64.dp).height(92.dp).clip(RoundedCornerShape(8.dp)).clickable {})
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(entry.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text("#${entry.galleryId} • Trang ${entry.currentPage + 1}/${entry.numPages.coerceAtLeast(1)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            Text(formatRelativeTime(entry.lastReadAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = {}) { Icon(Icons.Default.DeleteOutline, contentDescription = "Xóa") }
+                    }
+                }
+            },
+            new = {
+                val loader = NhentaiImageLoader.get(LocalContext.current)
+                Card(modifier = Modifier.fillMaxWidth().clickable {}, shape = RoundedCornerShape(12.dp)) {
+                    CoverListRow(
+                        cover = { CoverThumbnail(entry.coverUrl, entry.title, 64.dp, 92.dp, loader, Modifier.clickable {}) },
+                        contentPadding = 10.dp,
+                        trailing = { IconButton(onClick = {}) { Icon(Icons.Default.DeleteOutline, contentDescription = "Xóa") } }
+                    ) {
+                        Text(entry.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("#${entry.galleryId} • Trang ${entry.currentPage + 1}/${entry.numPages.coerceAtLeast(1)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        Text(formatRelativeTime(entry.lastReadAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         )
     }
 }
