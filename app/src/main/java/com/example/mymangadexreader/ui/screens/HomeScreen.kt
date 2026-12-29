@@ -45,6 +45,7 @@ import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MangaStatisticsData
 import com.example.mymangadexreader.data.model.Tag
 import com.example.mymangadexreader.data.model.buildCoverUrl
+import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
 import com.example.mymangadexreader.ui.util.formatCompactCount
 import com.example.mymangadexreader.ui.viewmodel.HomeSearchMode
@@ -357,13 +358,14 @@ fun AllMangaTab(
                 HomeSearchMode.AUTHOR -> {
                     when {
                         uiState.isLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                        uiState.error != null -> Column(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(uiState.error ?: "Lỗi", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
-                            Button(onClick = viewModel::retry) { Text("Thử lại") }
-                        }
+                        uiState.error != null -> ErrorState(
+                            message = uiState.error ?: "Lỗi",
+                            onRetry = viewModel::retry,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                            spacing = 16.dp
+                        )
                         uiState.authorResults.isEmpty() -> Text(
                             "Không tìm thấy tác giả nào.",
                             modifier = Modifier.align(Alignment.Center),
@@ -407,13 +409,14 @@ fun AllMangaTab(
                 HomeSearchMode.GROUP -> {
                     when {
                         uiState.isLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                        uiState.error != null -> Column(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(uiState.error ?: "Lỗi", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
-                            Button(onClick = viewModel::retry) { Text("Thử lại") }
-                        }
+                        uiState.error != null -> ErrorState(
+                            message = uiState.error ?: "Lỗi",
+                            onRetry = viewModel::retry,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                            spacing = 16.dp
+                        )
                         uiState.groupResults.isEmpty() -> Text(
                             "Không tìm thấy nhóm dịch nào.",
                             modifier = Modifier.align(Alignment.Center),
@@ -461,17 +464,14 @@ fun AllMangaTab(
                             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                         }
                         uiState.error != null && uiState.mangaList.isEmpty() -> {
-                            Column(
-                                modifier = Modifier.align(Alignment.Center),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = uiState.error ?: "Lỗi không xác định",
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                                Button(onClick = viewModel::retry) { Text("Thử lại") }
-                            }
+                            ErrorState(
+                                message = uiState.error ?: "Lỗi không xác định",
+                                onRetry = viewModel::retry,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                                spacing = 16.dp
+                            )
                         }
                         uiState.mangaList.isEmpty() -> {
                             Text(

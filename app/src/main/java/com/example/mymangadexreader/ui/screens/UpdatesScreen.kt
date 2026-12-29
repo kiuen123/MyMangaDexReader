@@ -30,6 +30,7 @@ import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.example.mymangadexreader.data.repository.TrackedMangaItem
+import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.GuestLoginPrompt
 import com.example.mymangadexreader.ui.viewmodel.UpdatesSourceFilter
 import com.example.mymangadexreader.ui.viewmodel.UpdatesViewModel
@@ -185,21 +186,13 @@ fun UpdatesScreen(
                         CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                     }
                     uiState.error != null && uiState.allItems.isEmpty() -> {
-                        Column(
+                        ErrorState(
+                            message = uiState.error ?: "Lỗi không xác định",
+                            onRetry = { viewModel.loadUpdates() },
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .padding(16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = uiState.error ?: "Lỗi không xác định",
-                                color = MaterialTheme.colorScheme.error
-                            )
-                            Button(onClick = { viewModel.loadUpdates() }) {
-                                Text("Thử lại")
-                            }
-                        }
+                                .padding(16.dp)
+                        )
                     }
                     uiState.filteredItems.isEmpty() -> {
                         Column(
@@ -259,16 +252,13 @@ private fun ChapterFeedList(
         when {
             isLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             error != null -> {
-                Column(
+                ErrorState(
+                    message = error,
+                    onRetry = onRetry,
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(text = error, color = MaterialTheme.colorScheme.error)
-                    Button(onClick = onRetry) { Text("Thử lại") }
-                }
+                        .padding(16.dp)
+                )
             }
             chapters.isEmpty() -> {
                 Text(

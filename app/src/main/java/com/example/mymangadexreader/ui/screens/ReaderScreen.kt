@@ -50,6 +50,7 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import com.example.mymangadexreader.data.ChapterNavigationManager
 import com.example.mymangadexreader.data.PageBookmarkManager
+import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.ReportDialog
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.reader.PageReadingMode
@@ -349,19 +350,14 @@ fun ReaderScreen(
             }
 
             uiState.error != null -> {
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = uiState.error ?: "Lỗi không xác định",
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                    Button(onClick = { viewModel.loadChapter(chapterId, chapterTitle) }) {
-                        Text("Thử lại")
-                    }
-                }
+                ErrorState(
+                    message = uiState.error ?: "Lỗi không xác định",
+                    onRetry = { viewModel.loadChapter(chapterId, chapterTitle) },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                    spacing = 16.dp
+                )
             }
 
             uiState.pages.isEmpty() -> {

@@ -26,6 +26,7 @@ import com.example.mymangadexreader.data.model.MdListData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
 import com.example.mymangadexreader.data.repository.withinContentFilter
+import com.example.mymangadexreader.ui.components.ErrorState
 import kotlinx.coroutines.launch
 
 object MdListLinkParser {
@@ -45,18 +46,6 @@ internal fun <R, T> listTabState(result: Result<R>, items: (R) -> List<T>): List
     is Result.Success -> ListTabState(items = items(result.data))
     is Result.Error -> ListTabState(error = result.message)
     is Result.Loading -> ListTabState(isLoading = true)
-}
-
-@Composable
-private fun LoadError(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = message,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(16.dp)
-        )
-        Button(onClick = onRetry) { Text("Thử lại") }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -215,19 +204,25 @@ fun PublicMdListScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     isLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                    error != null -> LoadError(
+                    error != null -> ErrorState(
                         message = error ?: "Lỗi",
                         onRetry = { listReload++ },
-                        modifier = Modifier.align(Alignment.Center)
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                        spacing = 16.dp
                     )
                     selectedTab == 0 -> {
                         if (mangaTab.isLoading) {
                             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                         } else if (mangaTab.error != null) {
-                            LoadError(
+                            ErrorState(
                                 message = mangaTab.error ?: "Lỗi",
                                 onRetry = { mangaReload++ },
-                                modifier = Modifier.align(Alignment.Center)
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                                spacing = 16.dp
                             )
                         } else if (mangaTab.items.isEmpty()) {
                             Text(
@@ -252,10 +247,13 @@ fun PublicMdListScreen(
                         if (feedTab.isLoading) {
                             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                         } else if (feedTab.error != null) {
-                            LoadError(
+                            ErrorState(
                                 message = feedTab.error ?: "Lỗi",
                                 onRetry = { feedReload++ },
-                                modifier = Modifier.align(Alignment.Center)
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                                spacing = 16.dp
                             )
                         } else if (feedTab.items.isEmpty()) {
                             Text(

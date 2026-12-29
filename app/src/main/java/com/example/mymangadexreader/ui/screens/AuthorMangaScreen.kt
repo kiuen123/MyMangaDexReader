@@ -27,6 +27,7 @@ import com.example.mymangadexreader.data.model.AuthorData
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
+import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.viewmodel.shouldAutoLoadMore
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -207,14 +208,11 @@ fun AuthorMangaScreen(
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 }
                 uiState.error != null && uiState.mangaList.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center).padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(uiState.error ?: "Lỗi", color = MaterialTheme.colorScheme.error)
-                        Button(onClick = { viewModel.retry(authorId) }) { Text("Thử lại") }
-                    }
+                    ErrorState(
+                        message = uiState.error ?: "Lỗi",
+                        onRetry = { viewModel.retry(authorId) },
+                        modifier = Modifier.align(Alignment.Center).padding(16.dp)
+                    )
                 }
                 uiState.mangaList.isEmpty() -> {
                     Text(

@@ -22,6 +22,7 @@ import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.ScanlationGroupData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
+import com.example.mymangadexreader.ui.components.ErrorState
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -132,19 +133,11 @@ fun GroupDetailScreen(
             when {
                 isLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 error != null && group == null -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center).padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = error ?: "Lỗi",
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Button(onClick = { reloadTrigger++ }) {
-                            Text("Thử lại")
-                        }
-                    }
+                    ErrorState(
+                        message = error ?: "Lỗi",
+                        onRetry = { reloadTrigger++ },
+                        modifier = Modifier.align(Alignment.Center).padding(16.dp)
+                    )
                 }
                 else -> {
                     LazyColumn(

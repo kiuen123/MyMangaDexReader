@@ -1,13 +1,17 @@
 package com.example.mymangadexreader
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
@@ -15,6 +19,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.theme.MyMangaDexReaderTheme
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -43,6 +48,47 @@ class ComponentParityTest {
         assertTrue("Giao diện khác bản cũ", a.sameAs(b))
     }
 
+    @Composable
+    private fun LegacyErrorA(
+        message: String,
+        onRetry: () -> Unit,
+        modifier: Modifier = Modifier
+    ) {
+        Column(
+            modifier = modifier,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = message,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(16.dp)
+            )
+            Button(onClick = onRetry) { Text("Thử lại") }
+        }
+    }
+
+    @Composable
+    private fun LegacyErrorB(
+        message: String,
+        onRetry: () -> Unit,
+        modifier: Modifier = Modifier
+    ) {
+        Column(
+            modifier = modifier.padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = message,
+                color = MaterialTheme.colorScheme.error
+            )
+            Button(onClick = onRetry) { Text("Thử lại") }
+        }
+    }
+
+    private val longErrorMessage =
+        "Không thể kết nối đến máy chủ MangaDex lúc này. Vui lòng kiểm tra kết nối mạng hoặc thử lại sau ít phút."
+
     @Test
     fun sameTextHasIdenticalPixels() {
         assertSamePixels(
@@ -59,5 +105,91 @@ class ComponentParityTest {
                 new = { Text("Xin chào MangaDex", Modifier.padding(1.dp)) }
             )
         }
+    }
+
+    @Test
+    fun errorStateGroupAShortMatchesLegacy() {
+        assertSamePixels(
+            old = {
+                Box(Modifier.fillMaxWidth()) {
+                    LegacyErrorA("Lỗi", {}, Modifier.align(Alignment.Center))
+                }
+            },
+            new = {
+                Box(Modifier.fillMaxWidth()) {
+                    ErrorState(
+                        message = "Lỗi",
+                        onRetry = {},
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                        spacing = 16.dp
+                    )
+                }
+            }
+        )
+    }
+
+    @Test
+    fun errorStateGroupALongMatchesLegacy() {
+        assertSamePixels(
+            old = {
+                Box(Modifier.fillMaxWidth()) {
+                    LegacyErrorA(longErrorMessage, {}, Modifier.align(Alignment.Center))
+                }
+            },
+            new = {
+                Box(Modifier.fillMaxWidth()) {
+                    ErrorState(
+                        message = longErrorMessage,
+                        onRetry = {},
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                        spacing = 16.dp
+                    )
+                }
+            }
+        )
+    }
+
+    @Test
+    fun errorStateGroupBShortMatchesLegacy() {
+        assertSamePixels(
+            old = {
+                Box(Modifier.fillMaxWidth()) {
+                    LegacyErrorB("Lỗi", {}, Modifier.align(Alignment.Center))
+                }
+            },
+            new = {
+                Box(Modifier.fillMaxWidth()) {
+                    ErrorState(
+                        message = "Lỗi",
+                        onRetry = {},
+                        modifier = Modifier.align(Alignment.Center).padding(16.dp)
+                    )
+                }
+            }
+        )
+    }
+
+    @Test
+    fun errorStateGroupBLongMatchesLegacy() {
+        assertSamePixels(
+            old = {
+                Box(Modifier.fillMaxWidth()) {
+                    LegacyErrorB(longErrorMessage, {}, Modifier.align(Alignment.Center))
+                }
+            },
+            new = {
+                Box(Modifier.fillMaxWidth()) {
+                    ErrorState(
+                        message = longErrorMessage,
+                        onRetry = {},
+                        modifier = Modifier.align(Alignment.Center).padding(16.dp)
+                    )
+                }
+            }
+        )
     }
 }

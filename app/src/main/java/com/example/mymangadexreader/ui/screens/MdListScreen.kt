@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mymangadexreader.data.model.MdListData
+import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.GuestLoginPrompt
 import com.example.mymangadexreader.ui.viewmodel.MdListViewModel
 
@@ -221,17 +222,14 @@ fun MdListTab(
                                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                             }
                             uiState.error != null -> {
-                                Column(
-                                    modifier = Modifier.align(Alignment.Center),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = uiState.error ?: "Lỗi",
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.padding(16.dp)
-                                    )
-                                    Button(onClick = viewModel::loadLists) { Text("Thử lại") }
-                                }
+                                ErrorState(
+                                    message = uiState.error ?: "Lỗi",
+                                    onRetry = viewModel::loadLists,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                                    spacing = 16.dp
+                                )
                             }
                             uiState.lists.isEmpty() && uiState.followedLists.isEmpty() -> {
                                 Column(
@@ -328,19 +326,14 @@ fun MdListTab(
                                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                             }
                             uiState.mangaError != null -> {
-                                Column(
-                                    modifier = Modifier.align(Alignment.Center),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        uiState.mangaError ?: "Lỗi",
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.padding(16.dp)
-                                    )
-                                    Button(onClick = { viewModel.selectList(uiState.selectedList!!) }) {
-                                        Text("Thử lại")
-                                    }
-                                }
+                                ErrorState(
+                                    message = uiState.mangaError ?: "Lỗi",
+                                    onRetry = { viewModel.selectList(uiState.selectedList!!) },
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(start = 16.dp, top = 16.dp, end = 16.dp),
+                                    spacing = 16.dp
+                                )
                             }
                             uiState.listManga.isEmpty() -> {
                                 Text(

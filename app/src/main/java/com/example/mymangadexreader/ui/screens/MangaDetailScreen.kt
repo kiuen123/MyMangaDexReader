@@ -69,6 +69,7 @@ import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.LanguageOption
+import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
 import com.example.mymangadexreader.ui.components.ReportDialog
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
@@ -341,19 +342,11 @@ fun MangaDetailScreen(
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 }
                 uiState.error != null -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center).padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = uiState.error ?: "Lỗi không xác định",
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Button(onClick = { viewModel.loadManga(mangaId) }) {
-                            Text("Thử lại")
-                        }
-                    }
+                    ErrorState(
+                        message = uiState.error ?: "Lỗi không xác định",
+                        onRetry = { viewModel.loadManga(mangaId) },
+                        modifier = Modifier.align(Alignment.Center).padding(16.dp)
+                    )
                 }
                 uiState.manga != null -> {
                     MangaDetailContent(
