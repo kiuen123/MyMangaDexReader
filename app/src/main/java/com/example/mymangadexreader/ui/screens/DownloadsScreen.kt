@@ -29,9 +29,9 @@ import com.example.mymangadexreader.data.DownloadQueueItem
 import com.example.mymangadexreader.data.DownloadStatus
 import com.example.mymangadexreader.data.DownloadedChapterInfo
 import com.example.mymangadexreader.data.worker.ChapterDownloadWorker
+import com.example.mymangadexreader.ui.util.formatBytes
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,7 +84,7 @@ fun DownloadsScreen(
                     Column {
                         Text("Truyện đã tải & Hàng đợi", fontWeight = FontWeight.Bold)
                         Text(
-                            text = "${downloadedList.size} chương • ${formatSize(totalBytes)}" +
+                            text = "${downloadedList.size} chương • ${formatBytes(totalBytes)}" +
                                 if (queueItems.isNotEmpty()) " • ${queueItems.size} trong hàng đợi" else "",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
@@ -344,7 +344,7 @@ private fun DownloadedChapterCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${info.pageCount} trang • ${formatSize(info.totalBytes)}",
+                    text = "${info.pageCount} trang • ${formatBytes(info.totalBytes)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -358,12 +358,4 @@ private fun DownloadedChapterCard(
             }
         }
     }
-}
-
-private fun formatSize(bytes: Long): String {
-    if (bytes <= 0L) return "0 KB"
-    val kb = bytes / 1024.0
-    val mb = kb / 1024.0
-    return if (mb >= 1.0) String.format(Locale.US, "%.2f MB", mb)
-    else String.format(Locale.US, "%.0f KB", kb)
 }

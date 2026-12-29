@@ -46,6 +46,7 @@ import com.example.mymangadexreader.data.model.MangaStatisticsData
 import com.example.mymangadexreader.data.model.Tag
 import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
+import com.example.mymangadexreader.ui.util.formatCompactCount
 import com.example.mymangadexreader.ui.viewmodel.HomeSearchMode
 import com.example.mymangadexreader.ui.viewmodel.HomeViewModel
 import com.example.mymangadexreader.ui.viewmodel.MangaDemographic
@@ -941,7 +942,7 @@ internal fun MangaCard(
                 statistics?.let { stats ->
                     val score = stats.rating?.bayesian ?: stats.rating?.average
                     val scoreText = score?.let { String.format(java.util.Locale.US, "%.1f", it) }
-                    val followsText = formatCompactFollows(stats.follows)
+                    val followsText = formatCompactCount(stats.follows)
                     if (scoreText != null || stats.follows > 0) {
                         Text(
                             text = buildString {
@@ -959,11 +960,5 @@ internal fun MangaCard(
         }
 
     }
-}
-
-private fun formatCompactFollows(count: Int): String = when {
-    count >= 1_000_000 -> String.format(java.util.Locale.US, "%.1fM", count / 1_000_000.0)
-    count >= 1_000 -> String.format(java.util.Locale.US, "%.1fK", count / 1_000.0)
-    else -> count.toString()
 }
 

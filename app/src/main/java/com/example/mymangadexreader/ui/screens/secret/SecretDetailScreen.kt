@@ -55,7 +55,8 @@ import com.example.mymangadexreader.data.secret.SecretFavoritesManager
 import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.data.secret.SecretOfflineManager
 import com.example.mymangadexreader.data.secret.SecretReadingStatus
-import com.example.mymangadexreader.ui.screens.formatRelativeTime
+import com.example.mymangadexreader.ui.util.formatCompactCount
+import com.example.mymangadexreader.ui.util.formatRelativeTime
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretDetailViewModel
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat

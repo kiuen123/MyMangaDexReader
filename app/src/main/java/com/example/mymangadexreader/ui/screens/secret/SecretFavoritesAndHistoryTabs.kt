@@ -44,7 +44,7 @@ import com.example.mymangadexreader.data.secret.SecretBookmarkManager
 import com.example.mymangadexreader.data.secret.SecretGallerySummary
 import com.example.mymangadexreader.data.secret.SecretHistoryEntry
 import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
-import com.example.mymangadexreader.ui.screens.formatRelativeTime
+import com.example.mymangadexreader.ui.util.formatRelativeTime
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretFavoritesFilterTab
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretFavoritesViewModel
 import kotlinx.coroutines.launch

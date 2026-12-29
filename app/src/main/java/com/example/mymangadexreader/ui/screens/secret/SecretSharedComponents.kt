@@ -29,7 +29,7 @@ import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.secret.NhentaiImageLoader
 import com.example.mymangadexreader.data.secret.SecretAuthManager
 import com.example.mymangadexreader.data.secret.SecretGallerySummary
-import java.util.Locale
+import com.example.mymangadexreader.ui.util.formatCompactCount
 
 @Composable
 fun SecretAmoledTheme(content: @Composable () -> Unit) {
@@ -217,10 +217,4 @@ fun languageFlagOrCode(lang: String): String = when (lang.lowercase()) {
     "vietnamese" -> "🇻🇳 VI"
     "korean" -> "🇰🇷 KO"
     else -> lang.take(4).uppercase()
-}
-
-fun formatCompactCount(count: Int): String = when {
-    count >= 1_000_000 -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
-    count >= 1_000 -> String.format(Locale.US, "%.1fK", count / 1_000.0)
-    else -> count.toString()
 }

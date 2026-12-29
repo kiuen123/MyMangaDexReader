@@ -56,6 +56,7 @@ import com.example.mymangadexreader.ui.components.LanguagePickerDialog
 import com.example.mymangadexreader.ui.screens.secret.SecretAuthDialogMode
 import com.example.mymangadexreader.ui.screens.secret.SecretUnlockDialog
 import com.example.mymangadexreader.ui.theme.ThemePreference
+import com.example.mymangadexreader.ui.util.formatBytes
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -889,14 +890,6 @@ private fun SettingsSwitchRow(
 @OptIn(ExperimentalCoilApi::class)
 private fun getCoilCacheSizeBytes(context: Context): Long {
     return context.imageLoader.diskCache?.size ?: 0L
-}
-
-private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0 KB"
-    val kb = bytes / 1024.0
-    val mb = kb / 1024.0
-    return if (mb >= 1.0) String.format(Locale.US, "%.2f MB", mb)
-    else String.format(Locale.US, "%.0f KB", kb)
 }
 
 private fun formatBackupFolderLabel(uriString: String?): String {

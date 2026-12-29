@@ -23,9 +23,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.ReadingHistoryEntry
+import com.example.mymangadexreader.ui.util.formatRelativeTime
 import com.example.mymangadexreader.ui.viewmodel.RecentlyReadViewModel
-import java.text.SimpleDateFormat
-import java.util.*
 
 @Composable
 fun RecentlyReadTab(
@@ -244,16 +243,5 @@ private fun RecentlyReadItem(
                 }
             }
         }
-    }
-}
-
-internal fun formatRelativeTime(timestamp: Long): String {
-    val diff = System.currentTimeMillis() - timestamp
-    return when {
-        diff < 60_000 -> "Vừa xong"
-        diff < 3_600_000 -> "${diff / 60_000} phút trước"
-        diff < 86_400_000 -> "${diff / 3_600_000} giờ trước"
-        diff < 7 * 86_400_000 -> "${diff / 86_400_000} ngày trước"
-        else -> SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(timestamp))
     }
 }
