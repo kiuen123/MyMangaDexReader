@@ -1,21 +1,15 @@
 package com.example.mymangadexreader.ui.screens
 
-import android.content.Context
-import android.net.Uri
-import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
@@ -25,47 +19,45 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.annotation.ExperimentalCoilApi
-import coil.imageLoader
+import androidx.lifecycle.lifecycleScope
 import com.example.mymangadexreader.BuildConfig
 import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.AppReleaseInfo
-import com.example.mymangadexreader.data.AppThemeMode
 import com.example.mymangadexreader.data.AppUpdateCheckResult
 import com.example.mymangadexreader.data.AppUpdateManager
 import com.example.mymangadexreader.data.AutoBackupManager
 import com.example.mymangadexreader.data.AutoBackupResult
 import com.example.mymangadexreader.data.BackupManager
 import com.example.mymangadexreader.data.LanguagePreference
-import com.example.mymangadexreader.data.worker.AutoBackupWorker
 import com.example.mymangadexreader.data.secret.SecretAuthManager
 import com.example.mymangadexreader.data.secret.SecretModeManager
+import com.example.mymangadexreader.data.worker.AutoBackupWorker
 import com.example.mymangadexreader.ui.components.AppTopBar
 import com.example.mymangadexreader.ui.components.AppUpdateDialog
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
-import com.example.mymangadexreader.ui.components.SettingSwitchRow
 import com.example.mymangadexreader.ui.components.SettingsSectionCard
 import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.screens.secret.SecretAuthDialogMode
 import com.example.mymangadexreader.ui.screens.secret.SecretUnlockDialog
+import com.example.mymangadexreader.ui.screens.settings.AppUpdateSection
+import com.example.mymangadexreader.ui.screens.settings.AppearanceSection
+import com.example.mymangadexreader.ui.screens.settings.BackupSection
+import com.example.mymangadexreader.ui.screens.settings.LanguageContentSection
+import com.example.mymangadexreader.ui.screens.settings.NotificationsSection
+import com.example.mymangadexreader.ui.screens.settings.PrivateModeSection
+import com.example.mymangadexreader.ui.screens.settings.ReaderDefaultsSection
+import com.example.mymangadexreader.ui.screens.settings.SecuritySection
+import com.example.mymangadexreader.ui.screens.settings.StorageSection
 import com.example.mymangadexreader.ui.theme.ThemePreference
-import com.example.mymangadexreader.ui.util.formatBytes
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalCoilApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
@@ -105,7 +97,6 @@ fun SettingsScreen(
     var autoCheckAppUpdate by remember { mutableStateOf(AppPreferences.autoCheckAppUpdate) }
     var isCheckingAppUpdate by remember { mutableStateOf(false) }
     var availableAppUpdate by rememberSaveable { mutableStateOf<AppReleaseInfo?>(null) }
-    var cacheSizeBytes by remember { mutableLongStateOf(getCoilCacheSizeBytes(context)) }
     var snackbarMessage by remember { mutableStateOf<String?>(null) }
     val isSecretUnlocked by SecretModeManager.isUnlockedFlow.collectAsStateWithLifecycle()
     var secretDialogMode by remember { mutableStateOf<SecretAuthDialogMode?>(null) }
@@ -239,159 +230,61 @@ fun SettingsScreen(
         ) {
             // ── Giao diện ──
             SettingsSectionCard(title = "Giao diện", icon = Icons.Default.Palette) {
-                Text(
-                    "Chế độ màu",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
+                AppearanceSection(
+                    themeMode = themeMode,
+                    onThemeModeChange = { ThemePreference.setThemeMode(it) }
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val options = listOf(
-                        AppThemeMode.SYSTEM to "Hệ thống",
-                        AppThemeMode.LIGHT to "Sáng",
-                        AppThemeMode.DARK to "Tối",
-                        AppThemeMode.AMOLED to "AMOLED Đen"
-                    )
-                    options.forEach { (mode, label) ->
-                        FilterChip(
-                            selected = themeMode == mode,
-                            onClick = { ThemePreference.setThemeMode(mode) },
-                            label = { Text(label) }
-                        )
-                    }
-                }
             }
 
             // ── Ngôn ngữ & Nội dung ──
             SettingsSectionCard(title = "Ngôn ngữ & Nội dung", icon = Icons.Default.Language) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showLangPicker = true }
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Ngôn ngữ dịch mặc định", fontWeight = FontWeight.Medium)
-                        Text(
-                            "${currentLanguage.flag} ${currentLanguage.displayName}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                LanguageContentSection(
+                    languageFlag = currentLanguage.flag,
+                    languageDisplayName = currentLanguage.displayName,
+                    selectedRatings = selectedRatings,
+                    onOpenLanguagePicker = { showLangPicker = true },
+                    onRatingsChange = { finalSet ->
+                        selectedRatings = finalSet
+                        AppPreferences.contentRatings = finalSet
                     }
-                    TextButton(onClick = { showLangPicker = true }) {
-                        Text("Thay đổi")
-                    }
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                Text("Phân loại nội dung hiển thị", fontWeight = FontWeight.Medium)
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val ratingOptions = listOf(
-                        "safe" to "An toàn (Safe)",
-                        "suggestive" to "Nhạy cảm nhẹ",
-                        "erotica" to "18+ (Erotica)"
-                    )
-                    ratingOptions.forEach { (key, label) ->
-                        val selected = key in selectedRatings
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                val next = if (selected) selectedRatings - key else selectedRatings + key
-                                val finalSet = if (next.isEmpty()) setOf("safe") else next
-                                selectedRatings = finalSet
-                                AppPreferences.contentRatings = finalSet
-                            },
-                            label = { Text(label) }
-                        )
-                    }
-                }
+                )
             }
 
             // ── Trình đọc mặc định ──
             SettingsSectionCard(title = "Trình đọc mặc định") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Chế độ đọc", fontWeight = FontWeight.Medium)
-                    FilledTonalButton(onClick = {
-                        readingMode = if (readingMode == "SCROLL") "PAGE" else "SCROLL"
-                        AppPreferences.readingMode = readingMode
-                    }) {
-                        Text(if (readingMode == "SCROLL") "Cuộn dọc" else "Lật trang")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Hướng lật trang", fontWeight = FontWeight.Medium)
-                    FilledTonalButton(onClick = {
-                        readingDirection = if (readingDirection == "LTR") "RTL" else "LTR"
-                        AppPreferences.readingDirection = readingDirection
-                    }) {
-                        Text(if (readingDirection == "LTR") "Trái → Phải" else "Phải → Trái")
-                    }
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                SettingSwitchRow(
-                    title = "Tiết kiệm dữ liệu (Data Saver)",
-                    subtitle = "Tải ảnh chất lượng nhẹ hơn",
-                    checked = dataSaver,
-                    onCheckedChange = {
+                ReaderDefaultsSection(
+                    readingMode = readingMode,
+                    readingDirection = readingDirection,
+                    dataSaver = dataSaver,
+                    volumeKeyNav = volumeKeyNav,
+                    keepScreenOn = keepScreenOn,
+                    autoCropBorders = autoCropBorders,
+                    syncReadingMarkers = syncReadingMarkers,
+                    onReadingModeChange = {
+                        readingMode = it
+                        AppPreferences.readingMode = it
+                    },
+                    onReadingDirectionChange = {
+                        readingDirection = it
+                        AppPreferences.readingDirection = it
+                    },
+                    onDataSaverChange = {
                         dataSaver = it
                         AppPreferences.dataSaver = it
-                    }
-                )
-                SettingSwitchRow(
-                    title = "Chuyển trang bằng nút âm lượng",
-                    subtitle = "Dùng phím +/- để sang trang khi đọc",
-                    checked = volumeKeyNav,
-                    onCheckedChange = {
+                    },
+                    onVolumeKeyNavChange = {
                         volumeKeyNav = it
                         AppPreferences.volumeKeyNavigation = it
-                    }
-                )
-                SettingSwitchRow(
-                    title = "Giữ màn hình luôn sáng",
-                    subtitle = "Không tự tắt màn hình trong trình đọc",
-                    checked = keepScreenOn,
-                    onCheckedChange = {
+                    },
+                    onKeepScreenOnChange = {
                         keepScreenOn = it
                         AppPreferences.keepScreenOn = it
-                    }
-                )
-                SettingSwitchRow(
-                    title = "Tự cắt viền trắng",
-                    subtitle = "Loại bỏ khoảng trắng dư ở mép trang truyện",
-                    checked = autoCropBorders,
-                    onCheckedChange = {
+                    },
+                    onAutoCropBordersChange = {
                         autoCropBorders = it
                         AppPreferences.autoCropBorders = it
-                    }
-                )
-                SettingSwitchRow(
-                    title = "Đồng bộ đã đọc lên MangaDex",
-                    subtitle = "Tự động đánh dấu chương đã đọc trên tài khoản",
-                    checked = syncReadingMarkers,
-                    onCheckedChange = {
+                    },
+                    onSyncReadingMarkersChange = {
                         syncReadingMarkers = it
                         AppPreferences.syncReadingMarkers = it
                     }
@@ -400,161 +293,63 @@ fun SettingsScreen(
 
             // ── Thông báo nền ──
             SettingsSectionCard(title = "Thông báo chapter mới", icon = Icons.Default.NotificationsActive) {
-                SettingSwitchRow(
-                    title = "Tự động kiểm tra nền",
-                    subtitle = "Kiểm tra truyện theo dõi định kỳ bằng WorkManager",
-                    checked = bgUpdatesEnabled,
-                    onCheckedChange = {
+                NotificationsSection(
+                    bgUpdatesEnabled = bgUpdatesEnabled,
+                    bgIntervalHours = bgIntervalHours,
+                    onBgUpdatesEnabledChange = {
                         bgUpdatesEnabled = it
                         AppPreferences.backgroundUpdatesEnabled = it
                         onBackgroundSettingsChanged(it, bgIntervalHours)
+                    },
+                    onBgIntervalHoursChange = { hours ->
+                        bgIntervalHours = hours
+                        AppPreferences.backgroundUpdateIntervalHours = hours
+                        onBackgroundSettingsChanged(bgUpdatesEnabled, hours)
                     }
                 )
-                if (bgUpdatesEnabled) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text("Chu kỳ kiểm tra", style = MaterialTheme.typography.bodySmall)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(6L, 12L, 24L).forEach { hours ->
-                            FilterChip(
-                                selected = bgIntervalHours == hours,
-                                onClick = {
-                                    bgIntervalHours = hours
-                                    AppPreferences.backgroundUpdateIntervalHours = hours
-                                    onBackgroundSettingsChanged(bgUpdatesEnabled, hours)
-                                },
-                                label = { Text("${hours} giờ") }
-                            )
-                        }
-                    }
-                }
             }
 
             // ── Lưu trữ & Offline ──
             SettingsSectionCard(title = "Lưu trữ & Offline", icon = Icons.Default.Download) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onDownloadsClick() }
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Quản lý truyện đã tải", fontWeight = FontWeight.Medium)
-                        Text(
-                            "Xem và xóa các chương đã lưu offline",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    TextButton(onClick = onDownloadsClick) {
-                        Text("Mở")
-                    }
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                SettingSwitchRow(
-                    title = "Tự động xóa chương offline khi đọc xong",
-                    subtitle = "Xóa file tải về sau khi đọc tới trang cuối và thoát",
-                    checked = autoDeleteOffline,
-                    onCheckedChange = {
+                StorageSection(
+                    autoDeleteOffline = autoDeleteOffline,
+                    autoDownloadNew = autoDownloadNew,
+                    downloadWifiOnly = downloadWifiOnly,
+                    downloadChargingOnly = downloadChargingOnly,
+                    onDownloadsClick = onDownloadsClick,
+                    onAutoDeleteOfflineChange = {
                         autoDeleteOffline = it
                         AppPreferences.autoDeleteOfflineAfterRead = it
-                    }
-                )
-                SettingSwitchRow(
-                    title = "Tự tải chương mới (Thư viện / MDList)",
-                    subtitle = "Tự động tải chương mới nhất khi kiểm tra nền phát hiện cập nhật",
-                    checked = autoDownloadNew,
-                    onCheckedChange = {
+                    },
+                    onAutoDownloadNewChange = {
                         autoDownloadNew = it
                         AppPreferences.autoDownloadNewChapters = it
-                    }
-                )
-                SettingSwitchRow(
-                    title = "Chỉ tải khi dùng Wi-Fi",
-                    subtitle = "Tiết kiệm dữ liệu di động khi tải chương",
-                    checked = downloadWifiOnly,
-                    onCheckedChange = {
+                    },
+                    onDownloadWifiOnlyChange = {
                         downloadWifiOnly = it
                         AppPreferences.downloadWifiOnly = it
-                    }
-                )
-                SettingSwitchRow(
-                    title = "Chỉ tải khi đang sạc",
-                    subtitle = "Hạn chế hao pin khi tải hàng loạt chương",
-                    checked = downloadChargingOnly,
-                    onCheckedChange = {
+                    },
+                    onDownloadChargingOnlyChange = {
                         downloadChargingOnly = it
                         AppPreferences.downloadChargingOnly = it
-                    }
+                    },
+                    onCacheCleared = { snackbarMessage = "Đã xóa bộ nhớ đệm ảnh" }
                 )
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Bộ nhớ đệm ảnh (Coil)", fontWeight = FontWeight.Medium)
-                        Text(
-                            formatBytes(cacheSizeBytes),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            context.imageLoader.memoryCache?.clear()
-                            context.imageLoader.diskCache?.clear()
-                            cacheSizeBytes = getCoilCacheSizeBytes(context)
-                            snackbarMessage = "Đã xóa bộ nhớ đệm ảnh"
-                        }
-                    ) {
-                        Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Xóa cache")
-                    }
-                }
             }
 
             // ── Sao lưu & Khôi phục ──
             SettingsSectionCard(title = "Sao lưu & Khôi phục (JSON)", icon = Icons.Default.Backup) {
-                Text(
-                    "Xuất hoặc nhập lịch sử đọc, danh sách chương đã đọc và toàn bộ cài đặt.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { exportLauncher.launch("mangadex_backup.json") },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Xuất JSON")
-                    }
-                    Button(
-                        onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Nhập JSON")
-                    }
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-
-                SettingSwitchRow(
-                    title = "Tự động sao lưu",
-                    subtitle = "Lưu định kỳ vào thư mục bạn chọn, giữ 5 bản mới nhất",
-                    checked = autoBackupEnabled,
-                    onCheckedChange = { enabled ->
+                BackupSection(
+                    autoBackupEnabled = autoBackupEnabled,
+                    autoBackupIntervalHours = autoBackupIntervalHours,
+                    autoBackupFolderUri = autoBackupFolderUri,
+                    hasAutoBackupAccess = hasAutoBackupAccess,
+                    lastAutoBackupAt = lastAutoBackupAt,
+                    lastAutoBackupError = lastAutoBackupError,
+                    isAutoBackingUp = isAutoBackingUp,
+                    onExportClick = { exportLauncher.launch("mangadex_backup.json") },
+                    onImportClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                    onAutoBackupEnabledChange = { enabled ->
                         if (enabled) {
                             if (AutoBackupManager.hasFolderAccess(context)) {
                                 hasAutoBackupAccess = true
@@ -569,124 +364,48 @@ fun SettingsScreen(
                             AppPreferences.autoBackupEnabled = false
                             AutoBackupWorker.schedule(context, false, autoBackupIntervalHours)
                         }
-                    }
-                )
-
-                if (autoBackupEnabled) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text("Chu kỳ sao lưu", style = MaterialTheme.typography.bodySmall)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(24L to "Hằng ngày", 168L to "Hằng tuần").forEach { (hours, label) ->
-                            FilterChip(
-                                selected = autoBackupIntervalHours == hours,
-                                onClick = {
-                                    autoBackupIntervalHours = hours
-                                    AppPreferences.autoBackupIntervalHours = hours
-                                    AutoBackupWorker.schedule(context, autoBackupEnabled, hours)
-                                },
-                                label = { Text(label) }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Thư mục sao lưu", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(
-                                text = formatBackupFolderLabel(autoBackupFolderUri),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        TextButton(onClick = { autoBackupFolderLauncher.launch(null) }) {
-                            Text("Đổi thư mục")
-                        }
-                    }
-
-                    val statusText = when {
-                        !hasAutoBackupAccess -> AutoBackupManager.FOLDER_UNAVAILABLE_MESSAGE
-                        !lastAutoBackupError.isNullOrBlank() -> lastAutoBackupError!!
-                        lastAutoBackupAt > 0L -> "Lần gần nhất: ${formatBackupTimestamp(lastAutoBackupAt)}"
-                        else -> "Chưa sao lưu lần nào"
-                    }
-                    val isStatusError = !hasAutoBackupAccess || !lastAutoBackupError.isNullOrBlank()
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isStatusError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = {
-                            if (!isAutoBackingUp) {
-                                isAutoBackingUp = true
-                                backupScope.launch {
-                                    try {
-                                        val res = AutoBackupManager.backUpNow(context)
-                                        lastAutoBackupAt = AppPreferences.lastAutoBackupAt
-                                        lastAutoBackupError = AppPreferences.lastAutoBackupError
-                                        hasAutoBackupAccess = AutoBackupManager.hasFolderAccess(context)
-                                        showBackupResult(
-                                            when (res) {
-                                                is AutoBackupResult.Success -> "Đã tự động sao lưu thành công"
-                                                AutoBackupResult.FolderUnavailable -> AutoBackupManager.FOLDER_UNAVAILABLE_MESSAGE
-                                                is AutoBackupResult.Failed -> "Sao lưu thất bại: ${res.message}"
-                                            }
-                                        )
-                                    } finally {
-                                        isAutoBackingUp = false
-                                    }
+                    },
+                    onAutoBackupIntervalHoursChange = { hours ->
+                        autoBackupIntervalHours = hours
+                        AppPreferences.autoBackupIntervalHours = hours
+                        AutoBackupWorker.schedule(context, autoBackupEnabled, hours)
+                    },
+                    onChangeFolderClick = { autoBackupFolderLauncher.launch(null) },
+                    onBackupNowClick = {
+                        if (!isAutoBackingUp) {
+                            isAutoBackingUp = true
+                            backupScope.launch {
+                                try {
+                                    val res = AutoBackupManager.backUpNow(context)
+                                    lastAutoBackupAt = AppPreferences.lastAutoBackupAt
+                                    lastAutoBackupError = AppPreferences.lastAutoBackupError
+                                    hasAutoBackupAccess = AutoBackupManager.hasFolderAccess(context)
+                                    showBackupResult(
+                                        when (res) {
+                                            is AutoBackupResult.Success -> "Đã tự động sao lưu thành công"
+                                            AutoBackupResult.FolderUnavailable -> AutoBackupManager.FOLDER_UNAVAILABLE_MESSAGE
+                                            is AutoBackupResult.Failed -> "Sao lưu thất bại: ${res.message}"
+                                        }
+                                    )
+                                } finally {
+                                    isAutoBackingUp = false
                                 }
                             }
-                        },
-                        enabled = !isAutoBackingUp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (isAutoBackingUp) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Đang sao lưu...")
-                        } else {
-                            Text("Sao lưu ngay")
                         }
                     }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "File sao lưu không được mã hóa và chứa lịch sử đọc của bạn.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             // ── Bảo mật & Riêng tư ──
             SettingsSectionCard(title = "Bảo mật & Riêng tư", icon = Icons.Default.Lock) {
-                SettingSwitchRow(
-                    title = "Khóa ứng dụng (Vân tay / PIN)",
-                    subtitle = "Yêu cầu xác thực thiết bị khi mở ứng dụng",
-                    checked = appLockEnabled,
-                    onCheckedChange = {
+                SecuritySection(
+                    appLockEnabled = appLockEnabled,
+                    hideInRecents = hideInRecents,
+                    onAppLockEnabledChange = {
                         appLockEnabled = it
                         AppPreferences.appLockEnabled = it
-                    }
-                )
-                SettingSwitchRow(
-                    title = "Ẩn nội dung trong đa nhiệm",
-                    subtitle = "Che màn hình xem trước và chặn chụp ảnh màn hình (FLAG_SECURE)",
-                    checked = hideInRecents,
-                    onCheckedChange = {
+                    },
+                    onHideInRecentsChange = {
                         hideInRecents = it
                         AppPreferences.hideInRecents = it
                     }
@@ -696,95 +415,57 @@ fun SettingsScreen(
             // ── Quản lý chế độ bí mật (chỉ hiển thị khi đã mở khóa) ──
             if (isSecretUnlocked) {
                 SettingsSectionCard(title = "Chế độ riêng tư", icon = Icons.Default.Lock) {
-                    SettingSwitchRow(
-                        title = "Tự khóa khi thu nhỏ ứng dụng",
-                        subtitle = "Tự động quay về chế độ bình thường khi chuyển sang app khác",
-                        checked = autoLockOnBg,
-                        onCheckedChange = {
+                    PrivateModeSection(
+                        autoLockOnBg = autoLockOnBg,
+                        onAutoLockOnBgChange = {
                             autoLockOnBg = it
                             SecretAuthManager.autoLockOnBackground = it
-                        }
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = onOpenSecretMode,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Mở kho")
-                        }
-                        OutlinedButton(
-                            onClick = { secretDialogMode = SecretAuthDialogMode.CHANGE_PASSWORD },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Đổi mật khẩu")
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedButton(
-                        onClick = {
+                        },
+                        onOpenSecretMode = onOpenSecretMode,
+                        onChangePasswordClick = { secretDialogMode = SecretAuthDialogMode.CHANGE_PASSWORD },
+                        onLockNowClick = {
                             SecretModeManager.lock(context)
                             snackbarMessage = "Đã khóa và trở về chế độ bình thường"
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Khóa & Về bình thường ngay")
-                    }
+                        }
+                    )
                 }
             }
 
             // ── Cập nhật ứng dụng ──
             SettingsSectionCard(title = "Cập nhật ứng dụng", icon = Icons.Default.SystemUpdate) {
-                Text(
-                    text = "Phiên bản hiện tại: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            val now = System.currentTimeMillis()
-                            val nextCount = if (now - lastSecretTapMs > 2_000L) 1 else secretTapCount + 1
-                            lastSecretTapMs = now
-                            if (nextCount >= 5) {
-                                secretTapCount = 0
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                if (SecretModeManager.isUnlocked) {
-                                    onOpenSecretMode()
-                                } else {
-                                    secretDialogMode = if (SecretAuthManager.isPasswordConfigured()) {
-                                        SecretAuthDialogMode.UNLOCK
-                                    } else {
-                                        SecretAuthDialogMode.SETUP
-                                    }
-                                }
+                AppUpdateSection(
+                    autoCheckAppUpdate = autoCheckAppUpdate,
+                    isCheckingAppUpdate = isCheckingAppUpdate,
+                    onVersionClick = {
+                        val now = System.currentTimeMillis()
+                        val nextCount = if (now - lastSecretTapMs > 2_000L) 1 else secretTapCount + 1
+                        lastSecretTapMs = now
+                        if (nextCount >= 5) {
+                            secretTapCount = 0
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            if (SecretModeManager.isUnlocked) {
+                                onOpenSecretMode()
                             } else {
-                                secretTapCount = nextCount
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (nextCount >= 3) {
-                                    snackbarMessage = "Còn ${5 - nextCount} lần chạm nữa..."
+                                secretDialogMode = if (SecretAuthManager.isPasswordConfigured()) {
+                                    SecretAuthDialogMode.UNLOCK
+                                } else {
+                                    SecretAuthDialogMode.SETUP
                                 }
                             }
+                        } else {
+                            secretTapCount = nextCount
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (nextCount >= 3) {
+                                snackbarMessage = "Còn ${5 - nextCount} lần chạm nữa..."
+                            }
                         }
-                        .padding(vertical = 8.dp, horizontal = 4.dp)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                SettingSwitchRow(
-                    title = "Tự kiểm tra khi mở ứng dụng",
-                    subtitle = "Thông báo khi có bản phát hành mới trên GitHub",
-                    checked = autoCheckAppUpdate,
-                    onCheckedChange = {
+                    },
+                    onAutoCheckAppUpdateChange = {
                         autoCheckAppUpdate = it
                         AppPreferences.autoCheckAppUpdate = it
-                    }
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Button(
-                    onClick = {
+                    },
+                    onCheckUpdateNowClick = {
                         if (!isCheckingAppUpdate) {
                             isCheckingAppUpdate = true
                             scope.launch {
@@ -802,41 +483,9 @@ fun SettingsScreen(
                                 isCheckingAppUpdate = false
                             }
                         }
-                    },
-                    enabled = !isCheckingAppUpdate,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (isCheckingAppUpdate) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Đang kiểm tra...")
-                    } else {
-                        Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Kiểm tra cập nhật ngay")
                     }
-                }
+                )
             }
         }
     }
-}
-
-@OptIn(ExperimentalCoilApi::class)
-private fun getCoilCacheSizeBytes(context: Context): Long {
-    return context.imageLoader.diskCache?.size ?: 0L
-}
-
-private fun formatBackupFolderLabel(uriString: String?): String {
-    if (uriString.isNullOrBlank()) return "Chưa chọn thư mục"
-    return runCatching {
-        DocumentsContract.getTreeDocumentId(Uri.parse(uriString))
-    }.getOrNull()?.takeIf { it.isNotBlank() } ?: uriString
-}
-
-private fun formatBackupTimestamp(timestamp: Long): String {
-    return SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(timestamp))
 }
