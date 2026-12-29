@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -16,7 +17,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -33,6 +37,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,13 +62,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymangadexreader.ui.components.AppTopBar
+import com.example.mymangadexreader.ui.components.CoverGrid
+import com.example.mymangadexreader.ui.components.CoverGridStyle
 import com.example.mymangadexreader.ui.components.ErrorState
+import com.example.mymangadexreader.ui.components.LoadMoreEffect
 import com.example.mymangadexreader.ui.components.LoginRequiredDialog
 import com.example.mymangadexreader.ui.components.SettingSwitchRow
 import com.example.mymangadexreader.ui.components.SettingsSectionCard
 import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.theme.MyMangaDexReaderTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -616,5 +630,173 @@ class ComponentParityTest {
         }
         rule.onNodeWithText("Để sau").performClick()
         assertEquals(listOf("dismiss"), events)
+    }
+
+    @Test
+    fun coverGridCompactMatchesLegacy() {
+        val sampleItems = (1..4).toList()
+        assertSamePixels(
+            old = {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 150.dp),
+                    modifier = Modifier.fillMaxWidth().height(180.dp),
+                    contentPadding = PaddingValues(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(sampleItems, key = { it }) {
+                        Card(Modifier.height(60.dp)) { Text("Truyện $it", Modifier.padding(8.dp)) }
+                    }
+                }
+            },
+            new = {
+                CoverGrid(
+                    style = CoverGridStyle.Compact,
+                    modifier = Modifier.fillMaxWidth().height(180.dp)
+                ) {
+                    items(sampleItems, key = { it }) {
+                        Card(Modifier.height(60.dp)) { Text("Truyện $it", Modifier.padding(8.dp)) }
+                    }
+                }
+            }
+        )
+    }
+
+    @Test
+    fun coverGridComfortableMatchesLegacy() {
+        val sampleItems = (1..4).toList()
+        assertSamePixels(
+            old = {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 160.dp),
+                    modifier = Modifier.fillMaxWidth().height(180.dp),
+                    contentPadding = PaddingValues(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(sampleItems, key = { it }) {
+                        Card(Modifier.height(60.dp)) { Text("Truyện $it", Modifier.padding(8.dp)) }
+                    }
+                }
+            },
+            new = {
+                CoverGrid(
+                    style = CoverGridStyle.Comfortable,
+                    modifier = Modifier.fillMaxWidth().height(180.dp)
+                ) {
+                    items(sampleItems, key = { it }) {
+                        Card(Modifier.height(60.dp)) { Text("Truyện $it", Modifier.padding(8.dp)) }
+                    }
+                }
+            }
+        )
+    }
+
+    @Test
+    fun loadMoreEffectCallsOnceWhenScrolledToEnd() {
+        var calls = 0
+        lateinit var gridState: LazyGridState
+        lateinit var scope: CoroutineScope
+        val sampleItems = (0 until 20).toList()
+        rule.setContent {
+            gridState = rememberLazyGridState()
+            scope = rememberCoroutineScope()
+            MyMangaDexReaderTheme {
+                LoadMoreEffect(
+                    state = gridState,
+                    shouldLoad = { lastVisible, total -> total > 0 && lastVisible >= total - 2 },
+                    onLoadMore = { calls++ }
+                )
+                CoverGrid(
+                    style = CoverGridStyle.Compact,
+                    modifier = Modifier.width(320.dp).height(200.dp),
+                    state = gridState
+                ) {
+                    items(sampleItems, key = { it }) {
+                        Box(Modifier.height(80.dp)) { Text("Mục $it") }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(0, calls)
+
+        rule.runOnIdle { scope.launch { gridState.scrollToItem(19) } }
+        rule.waitForIdle()
+        assertEquals(1, calls)
+
+        rule.runOnIdle { scope.launch { gridState.scrollToItem(18) } }
+        rule.waitForIdle()
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun loadMoreEffectDoesNotCallWhenShouldLoadIsFalse() {
+        var calls = 0
+        lateinit var gridState: LazyGridState
+        lateinit var scope: CoroutineScope
+        val sampleItems = (0 until 20).toList()
+        rule.setContent {
+            gridState = rememberLazyGridState()
+            scope = rememberCoroutineScope()
+            MyMangaDexReaderTheme {
+                LoadMoreEffect(
+                    state = gridState,
+                    shouldLoad = { _, _ -> false },
+                    onLoadMore = { calls++ }
+                )
+                CoverGrid(
+                    style = CoverGridStyle.Compact,
+                    modifier = Modifier.width(320.dp).height(200.dp),
+                    state = gridState
+                ) {
+                    items(sampleItems, key = { it }) {
+                        Box(Modifier.height(80.dp)) { Text("Mục $it") }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.runOnIdle { scope.launch { gridState.scrollToItem(19) } }
+        rule.waitForIdle()
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun loadMoreEffectCallsLatestCallbackAfterRecompose() {
+        var version by mutableIntStateOf(1)
+        val calledVersions = mutableListOf<Int>()
+        lateinit var gridState: LazyGridState
+        lateinit var scope: CoroutineScope
+        val sampleItems = (0 until 20).toList()
+        rule.setContent {
+            gridState = rememberLazyGridState()
+            scope = rememberCoroutineScope()
+            val capturedVersion = version
+            MyMangaDexReaderTheme {
+                LoadMoreEffect(
+                    state = gridState,
+                    shouldLoad = { lastVisible, total -> total > 0 && lastVisible >= total - 2 },
+                    onLoadMore = { calledVersions.add(capturedVersion) }
+                )
+                CoverGrid(
+                    style = CoverGridStyle.Compact,
+                    modifier = Modifier.width(320.dp).height(200.dp),
+                    state = gridState
+                ) {
+                    items(sampleItems, key = { it }) {
+                        Box(Modifier.height(80.dp)) { Text("Mục $it") }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertTrue(calledVersions.isEmpty())
+
+        rule.runOnIdle { version = 2 }
+        rule.waitForIdle()
+        rule.runOnIdle { scope.launch { gridState.scrollToItem(19) } }
+        rule.waitForIdle()
+        assertEquals(listOf(2), calledVersions)
     }
 }

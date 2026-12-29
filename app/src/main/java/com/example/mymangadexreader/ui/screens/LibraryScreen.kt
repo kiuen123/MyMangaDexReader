@@ -1,8 +1,6 @@
 package com.example.mymangadexreader.ui.screens
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,6 +23,8 @@ import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.model.MangaStatus
 import com.example.mymangadexreader.data.model.buildCoverUrl
+import com.example.mymangadexreader.ui.components.CoverGrid
+import com.example.mymangadexreader.ui.components.CoverGridStyle
 import com.example.mymangadexreader.ui.components.GuestLoginPrompt
 import com.example.mymangadexreader.ui.viewmodel.LibraryViewModel
 
@@ -198,11 +198,8 @@ fun LibraryTab(
                     }
 
                     else -> {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 160.dp),
-                            contentPadding = PaddingValues(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        CoverGrid(
+                            style = CoverGridStyle.Comfortable,
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(uiState.mangaList, key = { it.id }) { manga ->

@@ -3,8 +3,6 @@
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +39,9 @@ import com.example.mymangadexreader.data.secret.NhentaiRepository
 import com.example.mymangadexreader.data.secret.NhentaiSortOption
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
 import com.example.mymangadexreader.data.secret.SecretTagCatalogManager
+import com.example.mymangadexreader.ui.components.CoverGrid
+import com.example.mymangadexreader.ui.components.CoverGridStyle
+import com.example.mymangadexreader.ui.components.LoadMoreEffect
 import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretHomeViewModel
 
@@ -66,17 +67,13 @@ fun SecretHomeTab(
         viewModel.clearActionMessage()
     }
 
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val layoutInfo = gridState.layoutInfo
-            val total = layoutInfo.totalItemsCount
-            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+    LoadMoreEffect(
+        state = gridState,
+        shouldLoad = { lastVisible, total ->
             total > 0 && lastVisible >= total - 4 && uiState.hasMore && !uiState.isLoading && !uiState.isLoadingMore
-        }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) viewModel.loadMore()
-    }
+        },
+        onLoadMore = viewModel::loadMore
+    )
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -277,13 +274,10 @@ fun SecretHomeTab(
                         )
                     }
                     else -> {
-                        LazyVerticalGrid(
-                            state = gridState,
-                            columns = GridCells.Adaptive(minSize = 160.dp),
-                            contentPadding = PaddingValues(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize()
+                        CoverGrid(
+                            style = CoverGridStyle.Comfortable,
+                            modifier = Modifier.fillMaxSize(),
+                            state = gridState
                         ) {
                             items(uiState.galleries, key = { it.id }) { gallery ->
                                 SecretGalleryCard(

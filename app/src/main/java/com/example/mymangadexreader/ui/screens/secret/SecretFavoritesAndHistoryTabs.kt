@@ -3,8 +3,6 @@ package com.example.mymangadexreader.ui.screens.secret
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
@@ -43,6 +41,9 @@ import com.example.mymangadexreader.data.secret.SecretBookmarkManager
 import com.example.mymangadexreader.data.secret.SecretGallerySummary
 import com.example.mymangadexreader.data.secret.SecretHistoryEntry
 import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
+import com.example.mymangadexreader.ui.components.CoverGrid
+import com.example.mymangadexreader.ui.components.CoverGridStyle
+import com.example.mymangadexreader.ui.components.LoadMoreEffect
 import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.util.formatRelativeTime
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretFavoritesFilterTab
@@ -70,18 +71,14 @@ fun SecretFavoritesTab(
         viewModel.clearActionMessage()
     }
 
-    val shouldLoadMoreCloud by remember {
-        derivedStateOf {
-            if (uiState.selectedTab != SecretFavoritesFilterTab.CLOUD_FAVORITES) return@derivedStateOf false
-            val layoutInfo = gridState.layoutInfo
-            val total = layoutInfo.totalItemsCount
-            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 4 && uiState.hasMoreCloud && !uiState.isLoadingCloud && !uiState.isLoadingMoreCloud
-        }
-    }
-    LaunchedEffect(shouldLoadMoreCloud) {
-        if (shouldLoadMoreCloud) viewModel.loadMoreCloudFavorites()
-    }
+    LoadMoreEffect(
+        state = gridState,
+        shouldLoad = { lastVisible, total ->
+            if (uiState.selectedTab != SecretFavoritesFilterTab.CLOUD_FAVORITES) false
+            else total > 0 && lastVisible >= total - 4 && uiState.hasMoreCloud && !uiState.isLoadingCloud && !uiState.isLoadingMoreCloud
+        },
+        onLoadMore = viewModel::loadMoreCloudFavorites
+    )
 
     itemToRemove?.let { target ->
         AlertDialog(
@@ -395,13 +392,10 @@ fun SecretFavoritesTab(
                     }
 
                     else -> {
-                        LazyVerticalGrid(
-                            state = gridState,
-                            columns = GridCells.Adaptive(minSize = 160.dp),
-                            contentPadding = PaddingValues(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize()
+                        CoverGrid(
+                            style = CoverGridStyle.Comfortable,
+                            modifier = Modifier.fillMaxSize(),
+                            state = gridState
                         ) {
                             items(visibleItems, key = { "${uiState.selectedTab.name}_${it.id}" }) { item ->
                                 SecretGalleryCard(

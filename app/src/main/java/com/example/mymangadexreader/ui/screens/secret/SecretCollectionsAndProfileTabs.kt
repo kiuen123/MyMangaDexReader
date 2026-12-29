@@ -6,8 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +56,8 @@ import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.data.secret.SecretOfflineManager
 import com.example.mymangadexreader.data.secret.SecretReadingHistoryManager
 import com.example.mymangadexreader.data.secret.SecretTagCatalogManager
+import com.example.mymangadexreader.ui.components.CoverGrid
+import com.example.mymangadexreader.ui.components.CoverGridStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -189,11 +189,8 @@ fun SecretCollectionsTab(
                         )
                     }
                 } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 160.dp),
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    CoverGrid(
+                        style = CoverGridStyle.Comfortable,
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(selectedCollection.items, key = { it.id }) { item ->

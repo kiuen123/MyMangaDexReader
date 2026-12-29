@@ -3,9 +3,7 @@ package com.example.mymangadexreader.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,7 +25,10 @@ import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
 import com.example.mymangadexreader.ui.components.AppTopBar
+import com.example.mymangadexreader.ui.components.CoverGrid
+import com.example.mymangadexreader.ui.components.CoverGridStyle
 import com.example.mymangadexreader.ui.components.ErrorState
+import com.example.mymangadexreader.ui.components.LoadMoreEffect
 import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.viewmodel.shouldAutoLoadMore
@@ -160,16 +161,13 @@ fun AuthorMangaScreen(
         viewModel.ensureLoaded(authorId)
     }
 
-    val shouldLoadMore by remember(uiState.mangaList.size, uiState.hasMore, uiState.isLoadingMore, uiState.loadMoreFailed) {
-        derivedStateOf {
-            val total = uiState.mangaList.size
-            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            shouldAutoLoadMore(total, lastVisible, uiState.hasMore, uiState.isLoadingMore, uiState.loadMoreFailed)
-        }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) viewModel.loadMore(authorId)
-    }
+    LoadMoreEffect(
+        state = gridState,
+        shouldLoad = { lastVisible, _ ->
+            shouldAutoLoadMore(uiState.mangaList.size, lastVisible, uiState.hasMore, uiState.isLoadingMore, uiState.loadMoreFailed)
+        },
+        onLoadMore = { viewModel.loadMore(authorId) }
+    )
 
     Scaffold(
         topBar = {
@@ -205,12 +203,9 @@ fun AuthorMangaScreen(
                     )
                 }
                 else -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 150.dp),
-                        state = gridState,
-                        contentPadding = PaddingValues(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    CoverGrid(
+                        style = CoverGridStyle.Compact,
+                        state = gridState
                     ) {
                         val attrs = uiState.authorDetail?.attributes
                         val bio = attrs?.getBiographyText()
