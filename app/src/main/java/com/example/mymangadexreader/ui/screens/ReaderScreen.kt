@@ -1,9 +1,7 @@
 package com.example.mymangadexreader.ui.screens
 
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,15 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -52,11 +45,14 @@ import com.example.mymangadexreader.data.ChapterNavigationManager
 import com.example.mymangadexreader.data.PageBookmarkManager
 import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.ReportDialog
+import com.example.mymangadexreader.ui.reader.ImmersiveBarsEffect
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.reader.PageReadingMode
+import com.example.mymangadexreader.ui.reader.PreloadPagesEffect
 import com.example.mymangadexreader.ui.reader.ReaderSettingsBottomSheet
 import com.example.mymangadexreader.ui.reader.ReaderWindowEffect
 import com.example.mymangadexreader.ui.reader.ScrollReadingMode
+import com.example.mymangadexreader.ui.reader.VolumeKeyEffect
 import com.example.mymangadexreader.ui.reader.rememberGalleryPermission
 import com.example.mymangadexreader.ui.viewmodel.ReaderViewModel
 import com.example.mymangadexreader.ui.viewmodel.ReadingMode
@@ -75,7 +71,6 @@ fun ReaderScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -103,68 +98,17 @@ fun ReaderScreen(
     }
 
     ReaderWindowEffect(brightness = uiState.readerBrightness, keepScreenOn = uiState.keepScreenOn)
-
-    // Immersive system bars toggle
-    DisposableEffect(uiState.showControls, view) {
-        val window = (context as? Activity)?.window
-        val insetsController = window?.let { WindowCompat.getInsetsController(it, view) }
-        if (insetsController != null) {
-            insetsController.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (uiState.showControls) {
-                insetsController.show(WindowInsetsCompat.Type.systemBars())
-            } else {
-                insetsController.hide(WindowInsetsCompat.Type.systemBars())
-            }
-        }
-        onDispose {
-            insetsController?.show(WindowInsetsCompat.Type.systemBars())
-        }
-    }
-
-    // Volume key navigation
-    DisposableEffect(uiState.volumeKeyNavigation, view) {
-        val listener = ViewCompat.OnUnhandledKeyEventListenerCompat { _, event ->
-            if (!uiState.volumeKeyNavigation) return@OnUnhandledKeyEventListenerCompat false
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                        viewModel.goToNextPage()
-                        true
-                    }
-                    KeyEvent.KEYCODE_VOLUME_UP -> {
-                        viewModel.goToPrevPage()
-                        true
-                    }
-                    else -> false
-                }
-            } else if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
-                event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
-            ) {
-                true
-            } else {
-                false
-            }
-        }
-        ViewCompat.addOnUnhandledKeyEventListener(view, listener)
-        onDispose {
-            ViewCompat.removeOnUnhandledKeyEventListener(view, listener)
-        }
-    }
-
-    // Preload next 3 pages into Coil cache for smooth reading
-    LaunchedEffect(uiState.currentPage, uiState.pages) {
-        if (uiState.pages.isEmpty()) return@LaunchedEffect
-        val loader = context.imageLoader
-        val start = (uiState.currentPage + 1).coerceAtMost(uiState.pages.size)
-        val end = (uiState.currentPage + 3).coerceAtMost(uiState.pages.size - 1)
-        for (i in start..end) {
-            val request = ImageRequest.Builder(context)
-                .data(uiState.pages[i])
-                .build()
-            loader.enqueue(request)
-        }
-    }
+    ImmersiveBarsEffect(showControls = uiState.showControls)
+    VolumeKeyEffect(
+        enabled = uiState.volumeKeyNavigation,
+        onNext = viewModel::goToNextPage,
+        onPrev = viewModel::goToPrevPage
+    )
+    PreloadPagesEffect(
+        pages = uiState.pages,
+        currentPage = uiState.currentPage,
+        imageLoader = context.imageLoader
+    )
 
     // Preload first 3 pages of next chapter when >=80% through current chapter
     LaunchedEffect(uiState.nextChapterPreloadUrls) {

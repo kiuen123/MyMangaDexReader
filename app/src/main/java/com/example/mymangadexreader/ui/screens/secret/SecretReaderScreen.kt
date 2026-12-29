@@ -1,7 +1,5 @@
 package com.example.mymangadexreader.ui.screens.secret
 
-import android.app.Activity
-import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,28 +27,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.request.ImageRequest
 import com.example.mymangadexreader.data.secret.NhentaiImageLoader
 import com.example.mymangadexreader.data.secret.SecretBookmark
 import com.example.mymangadexreader.data.secret.SecretBookmarkManager
 import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.ui.components.SettingSwitchRow
+import com.example.mymangadexreader.ui.reader.ImmersiveBarsEffect
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.reader.PageReadingMode
+import com.example.mymangadexreader.ui.reader.PreloadPagesEffect
 import com.example.mymangadexreader.ui.reader.ReaderWindowEffect
 import com.example.mymangadexreader.ui.reader.ReaderSettingsBottomSheet
 import com.example.mymangadexreader.ui.reader.ScrollReadingMode
+import com.example.mymangadexreader.ui.reader.VolumeKeyEffect
 import com.example.mymangadexreader.ui.reader.rememberGalleryPermission
 import com.example.mymangadexreader.ui.viewmodel.ReadingMode
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretReaderViewModel
@@ -68,7 +63,6 @@ fun SecretReaderScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val imageLoader = remember(context) { NhentaiImageLoader.get(context) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -83,58 +77,17 @@ fun SecretReaderScreen(
     }
 
     ReaderWindowEffect(brightness = uiState.readerBrightness, keepScreenOn = uiState.keepScreenOn)
-
-    DisposableEffect(uiState.showControls, view) {
-        val window = (context as? Activity)?.window
-        val insetsController = window?.let { WindowCompat.getInsetsController(it, view) }
-        if (insetsController != null) {
-            insetsController.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (uiState.showControls) {
-                insetsController.show(WindowInsetsCompat.Type.systemBars())
-            } else {
-                insetsController.hide(WindowInsetsCompat.Type.systemBars())
-            }
-        }
-        onDispose {
-            insetsController?.show(WindowInsetsCompat.Type.systemBars())
-        }
-    }
-
-    DisposableEffect(uiState.volumeKeyNavigation, view) {
-        val listener = ViewCompat.OnUnhandledKeyEventListenerCompat { _, event ->
-            if (!uiState.volumeKeyNavigation) return@OnUnhandledKeyEventListenerCompat false
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                        viewModel.goToNextPage(); true
-                    }
-                    KeyEvent.KEYCODE_VOLUME_UP -> {
-                        viewModel.goToPrevPage(); true
-                    }
-                    else -> false
-                }
-            } else if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
-                event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
-            ) {
-                true
-            } else {
-                false
-            }
-        }
-        ViewCompat.addOnUnhandledKeyEventListener(view, listener)
-        onDispose { ViewCompat.removeOnUnhandledKeyEventListener(view, listener) }
-    }
-
-    // Preload next 3 pages into isolated NhentaiImageLoader
-    LaunchedEffect(uiState.currentPage, uiState.pages) {
-        if (uiState.pages.isEmpty()) return@LaunchedEffect
-        val start = (uiState.currentPage + 1).coerceAtMost(uiState.pages.size)
-        val end = (uiState.currentPage + 3).coerceAtMost(uiState.pages.size - 1)
-        for (i in start..end) {
-            imageLoader.enqueue(ImageRequest.Builder(context).data(uiState.pages[i]).build())
-        }
-    }
+    ImmersiveBarsEffect(showControls = uiState.showControls)
+    VolumeKeyEffect(
+        enabled = uiState.volumeKeyNavigation,
+        onNext = viewModel::goToNextPage,
+        onPrev = viewModel::goToPrevPage
+    )
+    PreloadPagesEffect(
+        pages = uiState.pages,
+        currentPage = uiState.currentPage,
+        imageLoader = imageLoader
+    )
 
     if (showCloudflareDialog) {
         NhentaiCloudflareWebViewDialog(
