@@ -4,13 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkRemove
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.*
@@ -29,6 +25,7 @@ import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.ui.components.SettingSwitchRow
 import com.example.mymangadexreader.ui.reader.BlueLightOverlay
 import com.example.mymangadexreader.ui.reader.ImmersiveBarsEffect
+import com.example.mymangadexreader.ui.reader.PageActionsDialog
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.reader.PageReadingMode
 import com.example.mymangadexreader.ui.reader.PreloadPagesEffect
@@ -97,148 +94,93 @@ fun SecretReaderScreen(
         val existingBookmark = remember(bookmarks, uiState.galleryId, pageIndex) {
             bookmarks.firstOrNull { it.galleryId == uiState.galleryId && it.pageIndex == pageIndex }
         }
-        var noteText by remember(uiState.galleryId, pageIndex) {
-            mutableStateOf(existingBookmark?.note.orEmpty())
-        }
-        AlertDialog(
-            onDismissRequest = { longPressedPage = null },
-            title = { Text("Trang $pageNum") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (uiState.galleryId > 0L) {
-                        OutlinedTextField(
-                            value = noteText,
-                            onValueChange = { noteText = it.take(200) },
-                            label = { Text("Ghi chú (không bắt buộc)") },
-                            maxLines = 3,
-                            modifier = Modifier.fillMaxWidth()
+        key(uiState.galleryId, pageIndex) {
+            PageActionsDialog(
+                pageNumber = pageNum,
+                canBookmark = uiState.galleryId > 0L,
+                isBookmarked = existingBookmark != null,
+                initialNote = existingBookmark?.note.orEmpty(),
+                onSaveBookmark = { note ->
+                    if (existingBookmark == null) {
+                        SecretBookmarkManager.save(
+                            SecretBookmark(
+                                galleryId = uiState.galleryId,
+                                pageIndex = pageIndex,
+                                title = uiState.title.ifBlank { "#${uiState.galleryId}" },
+                                coverUrl = uiState.coverUrl,
+                                note = note
+                            )
                         )
-                        if (existingBookmark == null) {
-                            Button(
-                                onClick = {
-                                    SecretBookmarkManager.save(
-                                        SecretBookmark(
-                                            galleryId = uiState.galleryId,
-                                            pageIndex = pageIndex,
-                                            title = uiState.title.ifBlank { "#${uiState.galleryId}" },
-                                            coverUrl = uiState.coverUrl,
-                                            note = noteText
-                                        )
-                                    )
-                                    longPressedPage = null
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Đã đánh dấu trang $pageNum")
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Bookmark, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Đánh dấu trang")
-                            }
-                        } else {
-                            Button(
-                                onClick = {
-                                    SecretBookmarkManager.save(
-                                        existingBookmark.copy(
-                                            title = uiState.title.ifBlank { existingBookmark.title },
-                                            coverUrl = uiState.coverUrl.ifBlank { existingBookmark.coverUrl },
-                                            note = noteText
-                                        )
-                                    )
-                                    longPressedPage = null
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Đã lưu ghi chú")
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Bookmark, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Lưu ghi chú")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    SecretBookmarkManager.delete(existingBookmark)
-                                    longPressedPage = null
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Đã bỏ đánh dấu trang $pageNum")
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.BookmarkRemove, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Bỏ đánh dấu")
-                            }
-                        }
-                        HorizontalDivider()
-                    }
-                    if (uiState.allowSaveToGallery) {
-                        FilledTonalButton(
-                            onClick = {
-                                longPressedPage = null
-                                withGalleryPermission {
-                                    scope.launch {
-                                        val res = PageImageActionsHelper.savePageToGallery(
-                                            context = context,
-                                            imageUrl = pageUrl,
-                                            chapterTitle = "g_${uiState.galleryId}",
-                                            pageNumber = pageNum,
-                                            imageLoader = imageLoader,
-                                            filePrefix = "vault",
-                                            picturesSubdir = "PrivateVault"
-                                        )
-                                        snackbarHostState.showSnackbar(
-                                            if (res.isSuccess) "Đã lưu trang $pageNum"
-                                            else "Lưu thất bại: ${res.exceptionOrNull()?.localizedMessage}"
-                                        )
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Download, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Lưu ảnh vào thư viện")
+                        longPressedPage = null
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Đã đánh dấu trang $pageNum")
                         }
                     } else {
-                        Text(
-                            text = "Lưu ảnh về máy đang tắt để bảo vệ quyền riêng tư (có thể bật trong Cài đặt trình đọc).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        SecretBookmarkManager.save(
+                            existingBookmark.copy(
+                                title = uiState.title.ifBlank { existingBookmark.title },
+                                coverUrl = uiState.coverUrl.ifBlank { existingBookmark.coverUrl },
+                                note = note
+                            )
                         )
+                        longPressedPage = null
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Đã lưu ghi chú")
+                        }
                     }
-                    OutlinedButton(
-                        onClick = {
-                            longPressedPage = null
-                            SecretModeManager.suppressNextAutoLock()
+                },
+                onDeleteBookmark = {
+                    existingBookmark?.let { SecretBookmarkManager.delete(it) }
+                    longPressedPage = null
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Đã bỏ đánh dấu trang $pageNum")
+                    }
+                },
+                onSaveImage = if (uiState.allowSaveToGallery) {
+                    {
+                        longPressedPage = null
+                        withGalleryPermission {
                             scope.launch {
-                                val res = PageImageActionsHelper.sharePageImage(
+                                val res = PageImageActionsHelper.savePageToGallery(
                                     context = context,
                                     imageUrl = pageUrl,
+                                    chapterTitle = "g_${uiState.galleryId}",
                                     pageNumber = pageNum,
-                                    imageLoader = imageLoader
+                                    imageLoader = imageLoader,
+                                    filePrefix = "vault",
+                                    picturesSubdir = "PrivateVault"
                                 )
-                                if (res.isFailure) {
-                                    snackbarHostState.showSnackbar(
-                                        "Chia sẻ thất bại: ${res.exceptionOrNull()?.localizedMessage}"
-                                    )
-                                }
+                                snackbarHostState.showSnackbar(
+                                    if (res.isSuccess) "Đã lưu trang $pageNum"
+                                    else "Lưu thất bại: ${res.exceptionOrNull()?.localizedMessage}"
+                                )
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Chia sẻ ảnh")
+                        }
                     }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { longPressedPage = null }) { Text("Đóng") }
-            }
-        )
+                } else {
+                    null
+                },
+                savingDisabledText = "Lưu ảnh về máy đang tắt để bảo vệ quyền riêng tư (có thể bật trong Cài đặt trình đọc).",
+                onShare = {
+                    longPressedPage = null
+                    SecretModeManager.suppressNextAutoLock()
+                    scope.launch {
+                        val res = PageImageActionsHelper.sharePageImage(
+                            context = context,
+                            imageUrl = pageUrl,
+                            pageNumber = pageNum,
+                            imageLoader = imageLoader
+                        )
+                        if (res.isFailure) {
+                            snackbarHostState.showSnackbar(
+                                "Chia sẻ thất bại: ${res.exceptionOrNull()?.localizedMessage}"
+                            )
+                        }
+                    }
+                },
+                onDismiss = { longPressedPage = null }
+            )
+        }
     }
 
     if (showSettingsSheet) {

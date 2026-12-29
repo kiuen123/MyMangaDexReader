@@ -87,6 +87,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -119,6 +121,7 @@ import com.example.mymangadexreader.ui.components.SettingSwitchRow
 import com.example.mymangadexreader.ui.components.SettingsSectionCard
 import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.components.loadMoreFooter
+import com.example.mymangadexreader.ui.reader.PageActionsDialog
 import com.example.mymangadexreader.ui.reader.ReaderBottomBar
 import com.example.mymangadexreader.ui.reader.ReaderTopBar
 import com.example.mymangadexreader.ui.screens.secret.SecretGalleryCard
@@ -1793,5 +1796,116 @@ class ComponentParityTest {
                 )
             }
         )
+    }
+
+    @Test
+    fun pageActionsDialogUnbookmarkedSavesNote() {
+        var savedNote: String? = null
+        rule.setContent {
+            MyMangaDexReaderTheme {
+                PageActionsDialog(
+                    pageNumber = 5,
+                    canBookmark = true,
+                    isBookmarked = false,
+                    initialNote = "",
+                    onSaveBookmark = { savedNote = it },
+                    onDeleteBookmark = {},
+                    onSaveImage = {},
+                    onShare = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        rule.onNodeWithText("Ghi chú (không bắt buộc)").performTextInput("Cảnh đẹp")
+        rule.onNodeWithText("Đánh dấu trang").assertIsDisplayed().performClick()
+        assertEquals("Cảnh đẹp", savedNote)
+    }
+
+    @Test
+    fun pageActionsDialogBookmarkedShowsUpdateAndDelete() {
+        rule.setContent {
+            MyMangaDexReaderTheme {
+                PageActionsDialog(
+                    pageNumber = 5,
+                    canBookmark = true,
+                    isBookmarked = true,
+                    initialNote = "Đã lưu",
+                    onSaveBookmark = {},
+                    onDeleteBookmark = {},
+                    onSaveImage = {},
+                    onShare = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        rule.onNodeWithText("Lưu ghi chú").assertIsDisplayed()
+        rule.onNodeWithText("Bỏ đánh dấu").assertIsDisplayed()
+    }
+
+    @Test
+    fun pageActionsDialogCannotBookmarkHidesNoteField() {
+        rule.setContent {
+            MyMangaDexReaderTheme {
+                PageActionsDialog(
+                    pageNumber = 5,
+                    canBookmark = false,
+                    isBookmarked = false,
+                    initialNote = "",
+                    onSaveBookmark = {},
+                    onDeleteBookmark = {},
+                    onSaveImage = {},
+                    onShare = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        rule.onNodeWithText("Ghi chú (không bắt buộc)").assertDoesNotExist()
+    }
+
+    @Test
+    fun pageActionsDialogNullSaveShowsDisabledText() {
+        val disabled = "Lưu ảnh về máy đang tắt"
+        rule.setContent {
+            MyMangaDexReaderTheme {
+                PageActionsDialog(
+                    pageNumber = 5,
+                    canBookmark = true,
+                    isBookmarked = false,
+                    initialNote = "",
+                    onSaveBookmark = {},
+                    onDeleteBookmark = {},
+                    onSaveImage = null,
+                    savingDisabledText = disabled,
+                    onShare = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        rule.onNodeWithText(disabled).assertIsDisplayed()
+        rule.onNodeWithText("Lưu ảnh vào thư viện").assertDoesNotExist()
+    }
+
+    @Test
+    fun pageActionsDialogTruncatesNoteTo200Chars() {
+        var savedNote: String? = null
+        val tooLong = "a".repeat(250)
+        rule.setContent {
+            MyMangaDexReaderTheme {
+                PageActionsDialog(
+                    pageNumber = 5,
+                    canBookmark = true,
+                    isBookmarked = false,
+                    initialNote = "",
+                    onSaveBookmark = { savedNote = it },
+                    onDeleteBookmark = {},
+                    onSaveImage = {},
+                    onShare = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        rule.onNodeWithText("Ghi chú (không bắt buộc)").performTextReplacement(tooLong)
+        rule.onNodeWithText("Đánh dấu trang").performClick()
+        assertEquals(200, savedNote?.length)
     }
 }
