@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,7 +26,9 @@ import com.example.mymangadexreader.data.model.AuthorData
 import com.example.mymangadexreader.data.model.MangaData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
+import com.example.mymangadexreader.ui.components.AppTopBar
 import com.example.mymangadexreader.ui.components.ErrorState
+import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.viewmodel.shouldAutoLoadMore
 import kotlinx.coroutines.Job
@@ -172,31 +173,12 @@ fun AuthorMangaScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = uiState.authorDetail?.attributes?.name ?: authorName,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Tác phẩm & Hồ sơ tác giả",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
+            AppTopBar(onBack = onBack) {
+                TopBarTitle(
+                    text = uiState.authorDetail?.attributes?.name ?: authorName,
+                    subtitle = "Tác phẩm & Hồ sơ tác giả"
                 )
-            )
+            }
         }
     ) { paddingValues ->
         Box(

@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -29,6 +28,8 @@ import com.example.mymangadexreader.data.DownloadQueueItem
 import com.example.mymangadexreader.data.DownloadStatus
 import com.example.mymangadexreader.data.DownloadedChapterInfo
 import com.example.mymangadexreader.data.worker.ChapterDownloadWorker
+import com.example.mymangadexreader.ui.components.AppTopBar
+import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.util.formatBytes
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -79,34 +80,23 @@ fun DownloadsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Truyện đã tải & Hàng đợi", fontWeight = FontWeight.Bold)
-                        Text(
-                            text = "${downloadedList.size} chương • ${formatBytes(totalBytes)}" +
-                                if (queueItems.isNotEmpty()) " • ${queueItems.size} trong hàng đợi" else "",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                },
+            AppTopBar(
+                onBack = onBack,
                 actions = {
                     if (downloadedList.isNotEmpty()) {
                         IconButton(onClick = { showClearAllDialog = true }) {
                             Icon(Icons.Default.DeleteSweep, contentDescription = "Xóa tất cả")
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                }
+            ) {
+                TopBarTitle(
+                    text = "Truyện đã tải & Hàng đợi",
+                    subtitle = "${downloadedList.size} chương • ${formatBytes(totalBytes)}" +
+                        if (queueItems.isNotEmpty()) " • ${queueItems.size} trong hàng đợi" else "",
+                    maxLines = Int.MAX_VALUE
                 )
-            )
+            }
         }
     ) { paddingValues ->
         if (downloadedList.isEmpty() && queueItems.isEmpty()) {

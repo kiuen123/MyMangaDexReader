@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.*
@@ -22,6 +21,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mymangadexreader.data.secret.NhentaiSortOption
 import com.example.mymangadexreader.data.secret.SecretFavoritesManager
+import com.example.mymangadexreader.ui.components.AppTopBar
+import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.viewmodel.secret.SecretTaggedViewModel
 import kotlinx.coroutines.launch
@@ -74,20 +75,8 @@ fun SecretTaggedScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "#$tagName",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                },
+            AppTopBar(
+                onBack = onBack,
                 actions = {
                     IconButton(onClick = {
                         val added = SecretFavoritesManager.toggleFavoriteArtist(tagId, tagName)
@@ -103,11 +92,10 @@ fun SecretTaggedScreen(
                             contentDescription = "Lưu tác giả yêu thích"
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            )
+                }
+            ) {
+                TopBarTitle(text = "#$tagName")
+            }
         }
     ) { paddingValues ->
         Column(

@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.*
@@ -26,7 +25,9 @@ import com.example.mymangadexreader.data.model.MdListData
 import com.example.mymangadexreader.data.repository.MangaRepository
 import com.example.mymangadexreader.data.repository.Result
 import com.example.mymangadexreader.data.repository.withinContentFilter
+import com.example.mymangadexreader.ui.components.AppTopBar
 import com.example.mymangadexreader.ui.components.ErrorState
+import com.example.mymangadexreader.ui.components.TopBarTitle
 import kotlinx.coroutines.launch
 
 object MdListLinkParser {
@@ -123,29 +124,8 @@ fun PublicMdListScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = listData?.attributes?.name ?: "MDList công khai",
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        listData?.let {
-                            Text(
-                                text = "${it.getMangaCount()} truyện • ${if (it.attributes.visibility == "public") "Công khai" else "Riêng tư"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                },
+            AppTopBar(
+                onBack = onBack,
                 actions = {
                     IconButton(
                         enabled = !isTogglingFollow,
@@ -176,11 +156,15 @@ fun PublicMdListScreen(
                             contentDescription = "Theo dõi danh sách"
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                }
+            ) {
+                TopBarTitle(
+                    text = listData?.attributes?.name ?: "MDList công khai",
+                    subtitle = listData?.let {
+                        "${it.getMangaCount()} truyện • ${if (it.attributes.visibility == "public") "Công khai" else "Riêng tư"}"
+                    }
                 )
-            )
+            }
         }
     ) { paddingValues ->
         Column(

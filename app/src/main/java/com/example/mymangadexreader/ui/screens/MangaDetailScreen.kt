@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
@@ -69,6 +68,7 @@ import com.example.mymangadexreader.data.ReadingHistoryManager
 import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.LanguageOption
+import com.example.mymangadexreader.ui.components.AppTopBar
 import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
 import com.example.mymangadexreader.ui.components.ReportDialog
@@ -204,36 +204,8 @@ fun MangaDetailScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            uiState.manga?.attributes?.getTitle() ?: "Đang tải...",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val langCode = uiState.selectedLanguage.code
-                        val chapterCount = uiState.chapters.size
-                        val isAllLang = langCode == "all"
-                        if (!uiState.isChaptersLoading && chapterCount > 0) {
-                            Text(
-                                text = if (isAllLang)
-                                    "$chapterCount chương"
-                                else
-                                    "$chapterCount chương • ${uiState.selectedLanguage.flag} ${uiState.selectedLanguage.displayName}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                },
+            AppTopBar(
+                onBack = onBack,
                 actions = {
                     // Status button
                     Box {
@@ -325,11 +297,31 @@ fun MangaDetailScreen(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            )
+                }
+            ) {
+                Column {
+                    Text(
+                        uiState.manga?.attributes?.getTitle() ?: "Đang tải...",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val langCode = uiState.selectedLanguage.code
+                    val chapterCount = uiState.chapters.size
+                    val isAllLang = langCode == "all"
+                    if (!uiState.isChaptersLoading && chapterCount > 0) {
+                        Text(
+                            text = if (isAllLang)
+                                "$chapterCount chương"
+                            else
+                                "$chapterCount chương • ${uiState.selectedLanguage.flag} ${uiState.selectedLanguage.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     ) { paddingValues ->
         Box(

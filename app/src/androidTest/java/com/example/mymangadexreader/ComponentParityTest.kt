@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -12,12 +13,21 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -27,8 +37,12 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.mymangadexreader.ui.components.AppTopBar
 import com.example.mymangadexreader.ui.components.ErrorState
+import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.theme.MyMangaDexReaderTheme
 import org.junit.Assert.assertThrows
@@ -284,5 +298,124 @@ class ComponentParityTest {
         rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
             .assertWidthIsEqualTo(28.dp)
             .assertHeightIsEqualTo(28.dp)
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun LegacyTopBar(
+        onBack: () -> Unit,
+        text: String,
+        subtitle: String? = null,
+        subtitleColor: Color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+        maxLines: Int = 1,
+        actions: @Composable RowScope.() -> Unit = {}
+    ) {
+        TopAppBar(
+            title = {
+                if (subtitle == null) {
+                    Text(
+                        text = text,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = maxLines,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Column {
+                        Text(
+                            text = text,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = maxLines,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = subtitleColor
+                        )
+                    }
+                }
+            },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
+                }
+            },
+            actions = actions,
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer
+            )
+        )
+    }
+
+    @Test
+    fun appTopBarTitleOnlyMatchesLegacy() {
+        assertSamePixels(
+            old = { LegacyTopBar(onBack = {}, text = "Dấu trang", maxLines = Int.MAX_VALUE) },
+            new = {
+                AppTopBar(onBack = {}) {
+                    TopBarTitle(text = "Dấu trang", maxLines = Int.MAX_VALUE)
+                }
+            }
+        )
+    }
+
+    @Test
+    fun appTopBarTitleWithSubtitleMatchesLegacy() {
+        assertSamePixels(
+            old = {
+                LegacyTopBar(
+                    onBack = {},
+                    text = "Truyện mới cập nhật",
+                    subtitle = "Từ Thư viện & MDList",
+                    subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            new = {
+                AppTopBar(onBack = {}) {
+                    TopBarTitle(
+                        text = "Truyện mới cập nhật",
+                        subtitle = "Từ Thư viện & MDList",
+                        subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        )
+    }
+
+    @Test
+    fun appTopBarLongTruncatedTitleMatchesLegacy() {
+        val longTitle = "Một tiêu đề truyện hoặc danh sách cực kỳ dài phải bị cắt bớt"
+        assertSamePixels(
+            old = { LegacyTopBar(onBack = {}, text = longTitle) },
+            new = {
+                AppTopBar(onBack = {}) {
+                    TopBarTitle(text = longTitle)
+                }
+            }
+        )
+    }
+
+    @Test
+    fun appTopBarWithActionsMatchesLegacy() {
+        val actions: @Composable RowScope.() -> Unit = {
+            IconButton(onClick = {}) {
+                Icon(Icons.Default.Refresh, contentDescription = "Làm mới")
+            }
+        }
+        assertSamePixels(
+            old = {
+                LegacyTopBar(
+                    onBack = {},
+                    text = "Cập nhật",
+                    subtitle = "Toàn MangaDex",
+                    actions = actions
+                )
+            },
+            new = {
+                AppTopBar(onBack = {}, actions = actions) {
+                    TopBarTitle(text = "Cập nhật", subtitle = "Toàn MangaDex")
+                }
+            }
+        )
     }
 }

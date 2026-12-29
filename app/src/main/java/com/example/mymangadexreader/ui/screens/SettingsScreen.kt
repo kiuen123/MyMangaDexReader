@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
@@ -51,8 +50,10 @@ import com.example.mymangadexreader.data.LanguagePreference
 import com.example.mymangadexreader.data.worker.AutoBackupWorker
 import com.example.mymangadexreader.data.secret.SecretAuthManager
 import com.example.mymangadexreader.data.secret.SecretModeManager
+import com.example.mymangadexreader.ui.components.AppTopBar
 import com.example.mymangadexreader.ui.components.AppUpdateDialog
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
+import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.screens.secret.SecretAuthDialogMode
 import com.example.mymangadexreader.ui.screens.secret.SecretUnlockDialog
 import com.example.mymangadexreader.ui.theme.ThemePreference
@@ -221,17 +222,9 @@ fun SettingsScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text("Cài đặt", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            )
+            AppTopBar(onBack = onBack) {
+                TopBarTitle(text = "Cài đặt", maxLines = Int.MAX_VALUE)
+            }
         }
     ) { paddingValues ->
         Column(

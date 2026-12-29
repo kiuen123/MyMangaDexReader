@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
@@ -27,6 +26,8 @@ import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.PageBookmarkManager
 import com.example.mymangadexreader.data.ReadingHistoryEntry
 import com.example.mymangadexreader.data.local.PageBookmarkEntity
+import com.example.mymangadexreader.ui.components.AppTopBar
+import com.example.mymangadexreader.ui.components.TopBarTitle
 import kotlinx.coroutines.launch
 
 internal fun PageBookmarkEntity.toHistoryEntry(): ReadingHistoryEntry = ReadingHistoryEntry(
@@ -51,17 +52,9 @@ fun BookmarksScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text("Dấu trang", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            )
+            AppTopBar(onBack = onBack) {
+                TopBarTitle(text = "Dấu trang", maxLines = Int.MAX_VALUE)
+            }
         }
     ) { paddingValues ->
         if (bookmarks.isEmpty()) {

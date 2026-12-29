@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
@@ -30,8 +29,10 @@ import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.model.ChapterData
 import com.example.mymangadexreader.data.model.buildCoverUrl
 import com.example.mymangadexreader.data.repository.TrackedMangaItem
+import com.example.mymangadexreader.ui.components.AppTopBar
 import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.GuestLoginPrompt
+import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.viewmodel.UpdatesSourceFilter
 import com.example.mymangadexreader.ui.viewmodel.UpdatesViewModel
 
@@ -50,30 +51,8 @@ fun UpdatesScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            "Truyện mới cập nhật",
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            if (uiState.selectedFilter == UpdatesSourceFilter.PUBLIC_LATEST)
-                                "Chương mới đăng toàn MangaDex"
-                            else
-                                "Từ Thư viện & MDList",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                },
+            AppTopBar(
+                onBack = onBack,
                 actions = {
                     if (unreadIds.isNotEmpty()) {
                         IconButton(onClick = { viewModel.markAllAsRead() }) {
@@ -83,11 +62,17 @@ fun UpdatesScreen(
                     IconButton(onClick = { viewModel.loadUpdates() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Làm mới")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                }
+            ) {
+                TopBarTitle(
+                    text = "Truyện mới cập nhật",
+                    subtitle = if (uiState.selectedFilter == UpdatesSourceFilter.PUBLIC_LATEST)
+                        "Chương mới đăng toàn MangaDex"
+                    else
+                        "Từ Thư viện & MDList",
+                    subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            )
+            }
         }
     ) { paddingValues ->
         Column(
