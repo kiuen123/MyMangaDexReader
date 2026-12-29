@@ -28,6 +28,7 @@ import com.example.mymangadexreader.ui.components.CoverGrid
 import com.example.mymangadexreader.ui.components.CoverGridStyle
 import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.LoginRequiredDialog
+import com.example.mymangadexreader.ui.components.MangaCard
 import com.example.mymangadexreader.ui.components.TopBarTitle
 import kotlinx.coroutines.launch
 

@@ -29,6 +29,7 @@ import com.example.mymangadexreader.ui.components.CoverGrid
 import com.example.mymangadexreader.ui.components.CoverGridStyle
 import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.LoadMoreEffect
+import com.example.mymangadexreader.ui.components.MangaCard
 import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.viewmodel.shouldAutoLoadMore
