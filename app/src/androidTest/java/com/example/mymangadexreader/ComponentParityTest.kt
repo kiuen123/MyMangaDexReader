@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,12 +31,16 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
@@ -47,6 +52,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -84,6 +91,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.imageLoader
 import com.example.mymangadexreader.data.LanguagePreference
@@ -111,6 +119,8 @@ import com.example.mymangadexreader.ui.components.SettingSwitchRow
 import com.example.mymangadexreader.ui.components.SettingsSectionCard
 import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.components.loadMoreFooter
+import com.example.mymangadexreader.ui.reader.ReaderBottomBar
+import com.example.mymangadexreader.ui.reader.ReaderTopBar
 import com.example.mymangadexreader.ui.screens.secret.SecretGalleryCard
 import com.example.mymangadexreader.ui.screens.secret.languageFlagOrCode
 import com.example.mymangadexreader.ui.theme.MyMangaDexReaderTheme
@@ -1589,6 +1599,198 @@ class ComponentParityTest {
                         Text(formatRelativeTime(entry.lastReadAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
+        )
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun LegacyReaderTopBar(
+        title: String,
+        subtitle: String?,
+        actions: @Composable RowScope.() -> Unit = {}
+    ) {
+        TopAppBar(
+            title = {
+                Column {
+                    Text(
+                        text = title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.75f)
+                        )
+                    }
+                }
+            },
+            navigationIcon = {
+                IconButton(onClick = {}) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại", tint = Color.White)
+                }
+            },
+            actions = actions,
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Black.copy(alpha = 0.82f),
+                titleContentColor = Color.White
+            )
+        )
+    }
+
+    @Composable
+    private fun LegacyReaderBottomBar(
+        currentPage: Int,
+        pageCount: Int,
+        leading: @Composable RowScope.() -> Unit = {},
+        trailing: @Composable RowScope.() -> Unit = {}
+    ) {
+        Surface(color = Color.Black.copy(alpha = 0.85f), modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                leading()
+                IconButton(onClick = {}, enabled = currentPage > 0) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBackIos,
+                        contentDescription = "Trang trước",
+                        tint = if (currentPage > 0) Color.White else Color.White.copy(alpha = 0.3f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Trang ${currentPage + 1} / $pageCount",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (pageCount > 1) {
+                        Slider(
+                            value = currentPage.toFloat(),
+                            onValueChange = {},
+                            valueRange = 0f..(pageCount - 1).toFloat(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.3f)
+                            ),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        )
+                    }
+                }
+                IconButton(onClick = {}, enabled = currentPage < pageCount - 1) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowForwardIos,
+                        contentDescription = "Trang sau",
+                        tint = if (currentPage < pageCount - 1) Color.White else Color.White.copy(alpha = 0.3f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                trailing()
+            }
+        }
+    }
+
+    @Test
+    fun readerTopBarWithoutSubtitleMatchesLegacy() {
+        assertSamePixels(
+            old = { LegacyReaderTopBar(title = "Ch.12", subtitle = null) },
+            new = {
+                ReaderTopBar(
+                    visible = true,
+                    title = "Ch.12",
+                    subtitle = null,
+                    onBack = {},
+                    actions = {}
+                )
+            }
+        )
+    }
+
+    @Test
+    fun readerTopBarWithSubtitleMatchesLegacy() {
+        assertSamePixels(
+            old = { LegacyReaderTopBar(title = "Ch.12", subtitle = "Trang 5 / 24 • Offline") },
+            new = {
+                ReaderTopBar(
+                    visible = true,
+                    title = "Ch.12",
+                    subtitle = "Trang 5 / 24 • Offline",
+                    onBack = {},
+                    actions = {}
+                )
+            }
+        )
+    }
+
+    @Test
+    fun readerBottomBarFirstPageMatchesLegacy() {
+        assertSamePixels(
+            old = { LegacyReaderBottomBar(currentPage = 0, pageCount = 10) },
+            new = {
+                ReaderBottomBar(
+                    visible = true,
+                    currentPage = 0,
+                    pageCount = 10,
+                    onPrevPage = {},
+                    onNextPage = {},
+                    onPageChange = {}
+                )
+            }
+        )
+    }
+
+    @Test
+    fun readerBottomBarMiddlePageWithLeadingTrailingMatchesLegacy() {
+        val leading: @Composable RowScope.() -> Unit = {
+            IconButton(onClick = {}) {
+                Icon(Icons.Default.SkipPrevious, contentDescription = "Chương trước", tint = Color.White)
+            }
+        }
+        val trailing: @Composable RowScope.() -> Unit = {
+            IconButton(onClick = {}) {
+                Icon(Icons.Default.SkipNext, contentDescription = "Chương sau", tint = Color.White)
+            }
+        }
+        assertSamePixels(
+            old = { LegacyReaderBottomBar(currentPage = 4, pageCount = 10, leading = leading, trailing = trailing) },
+            new = {
+                ReaderBottomBar(
+                    visible = true,
+                    currentPage = 4,
+                    pageCount = 10,
+                    onPrevPage = {},
+                    onNextPage = {},
+                    onPageChange = {},
+                    leading = leading,
+                    trailing = trailing
+                )
+            }
+        )
+    }
+
+    @Test
+    fun readerBottomBarSinglePageMatchesLegacy() {
+        assertSamePixels(
+            old = { LegacyReaderBottomBar(currentPage = 0, pageCount = 1) },
+            new = {
+                ReaderBottomBar(
+                    visible = true,
+                    currentPage = 0,
+                    pageCount = 1,
+                    onPrevPage = {},
+                    onNextPage = {},
+                    onPageChange = {}
+                )
             }
         )
     }
