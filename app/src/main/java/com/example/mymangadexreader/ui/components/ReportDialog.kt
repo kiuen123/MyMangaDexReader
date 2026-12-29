@@ -27,19 +27,11 @@ fun ReportDialog(
 ) {
     val isLoggedIn = TokenManager.isLoggedIn()
     if (!isLoggedIn) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Yêu cầu đăng nhập") },
-            text = { Text("Bạn cần đăng nhập MangaDex để gửi báo cáo lỗi.") },
-            confirmButton = {
-                Button(onClick = {
-                    onDismiss()
-                    onLoginClick()
-                }) { Text("Đăng nhập") }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismiss) { Text("Hủy") }
-            }
+        LoginRequiredDialog(
+            message = "Bạn cần đăng nhập MangaDex để gửi báo cáo lỗi.",
+            onLogin = onLoginClick,
+            onDismiss = onDismiss,
+            dismissLabel = "Hủy"
         )
         return
     }

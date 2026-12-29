@@ -45,9 +45,9 @@ import com.example.mymangadexreader.data.secret.NhentaiImageLoader
 import com.example.mymangadexreader.data.secret.SecretBookmark
 import com.example.mymangadexreader.data.secret.SecretBookmarkManager
 import com.example.mymangadexreader.data.secret.SecretModeManager
+import com.example.mymangadexreader.ui.components.SettingSwitchRow
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.reader.PageReadingMode
-import com.example.mymangadexreader.ui.reader.ReaderSettingSwitchRow
 import com.example.mymangadexreader.ui.reader.ReaderWindowEffect
 import com.example.mymangadexreader.ui.reader.ReaderSettingsBottomSheet
 import com.example.mymangadexreader.ui.reader.ScrollReadingMode
@@ -326,7 +326,7 @@ fun SecretReaderScreen(
             showReportOption = false,
             onDismiss = { showSettingsSheet = false },
             extraContent = {
-                ReaderSettingSwitchRow(
+                SettingSwitchRow(
                     title = "Cho phép lưu ảnh về thư viện máy",
                     subtitle = "Tắt mặc định để không để lộ ảnh trong thư viện thiết bị",
                     checked = uiState.allowSaveToGallery,

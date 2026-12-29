@@ -789,33 +789,21 @@ fun SecretProfileTab(
                 Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Sao lưu mã hóa", fontWeight = FontWeight.Bold)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("Sao lưu mã hóa", fontWeight = FontWeight.Medium)
-                                Text(
-                                    "Ghi kèm mỗi lần tự động sao lưu, vào cùng thư mục",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = encryptedBackupEnabled,
-                                enabled = mainAutoBackupEnabled,
-                                onCheckedChange = { checked ->
-                                    if (checked) {
-                                        showEnableBackupDialog = true
-                                    } else {
-                                        SecretBackupManager.disable()
-                                        encryptedBackupEnabled = false
-                                        statusMessage = "Đã tắt sao lưu mã hóa"
-                                    }
+                        SecretSwitchRow(
+                            title = "Sao lưu mã hóa",
+                            subtitle = "Ghi kèm mỗi lần tự động sao lưu, vào cùng thư mục",
+                            checked = encryptedBackupEnabled,
+                            enabled = mainAutoBackupEnabled,
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    showEnableBackupDialog = true
+                                } else {
+                                    SecretBackupManager.disable()
+                                    encryptedBackupEnabled = false
+                                    statusMessage = "Đã tắt sao lưu mã hóa"
                                 }
-                            )
-                        }
+                            }
+                        )
                         if (!mainAutoBackupEnabled) {
                             Text(
                                 text = "Hãy bật Tự động sao lưu trong Cài đặt ứng dụng trước",
@@ -839,93 +827,45 @@ fun SecretProfileTab(
                 Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Bảo mật & Dữ liệu", fontWeight = FontWeight.Bold)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("Tự khóa khi thu nhỏ app", fontWeight = FontWeight.Medium)
-                                Text(
-                                    "Tự động quay về bình thường khi chuyển sang ứng dụng khác",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        SecretSwitchRow(
+                            title = "Tự khóa khi thu nhỏ app",
+                            subtitle = "Tự động quay về bình thường khi chuyển sang ứng dụng khác",
+                            checked = autoLockBg,
+                            onCheckedChange = {
+                                autoLockBg = it
+                                SecretAuthManager.autoLockOnBackground = it
                             }
-                            Switch(
-                                checked = autoLockBg,
-                                onCheckedChange = {
-                                    autoLockBg = it
-                                    SecretAuthManager.autoLockOnBackground = it
-                                }
-                            )
-                        }
+                        )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("Cho phép lưu ảnh về máy", fontWeight = FontWeight.Medium)
-                                Text(
-                                    "Tắt mặc định để tránh lưu ảnh nhạy cảm vào thư viện máy",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        SecretSwitchRow(
+                            title = "Cho phép lưu ảnh về máy",
+                            subtitle = "Tắt mặc định để tránh lưu ảnh nhạy cảm vào thư viện máy",
+                            checked = allowSaveGallery,
+                            onCheckedChange = {
+                                allowSaveGallery = it
+                                SecretAuthManager.allowSaveToGallery = it
                             }
-                            Switch(
-                                checked = allowSaveGallery,
-                                onCheckedChange = {
-                                    allowSaveGallery = it
-                                    SecretAuthManager.allowSaveToGallery = it
-                                }
-                            )
-                        }
+                        )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("Làm mờ truyện dính Blacklist", fontWeight = FontWeight.Medium)
-                                Text(
-                                    "Bật: làm mờ ảnh bìa vẫn cho xem • Tắt: ẩn hẳn khỏi danh sách",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        SecretSwitchRow(
+                            title = "Làm mờ truyện dính Blacklist",
+                            subtitle = "Bật: làm mờ ảnh bìa vẫn cho xem • Tắt: ẩn hẳn khỏi danh sách",
+                            checked = blurBlacklisted,
+                            onCheckedChange = {
+                                blurBlacklisted = it
+                                SecretAuthManager.blurBlacklistedInsteadOfHide = it
                             }
-                            Switch(
-                                checked = blurBlacklisted,
-                                onCheckedChange = {
-                                    blurBlacklisted = it
-                                    SecretAuthManager.blurBlacklistedInsteadOfHide = it
-                                }
-                            )
-                        }
+                        )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("Nền đen tuyền (AMOLED)", fontWeight = FontWeight.Medium)
-                                Text(
-                                    "Áp dụng nền đen #000000 riêng cho khu vực riêng tư",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        SecretSwitchRow(
+                            title = "Nền đen tuyền (AMOLED)",
+                            subtitle = "Áp dụng nền đen #000000 riêng cho khu vực riêng tư",
+                            checked = amoledTheme,
+                            onCheckedChange = {
+                                amoledTheme = it
+                                SecretAuthManager.secretAmoledTheme = it
                             }
-                            Switch(
-                                checked = amoledTheme,
-                                onCheckedChange = {
-                                    amoledTheme = it
-                                    SecretAuthManager.secretAmoledTheme = it
-                                }
-                            )
-                        }
+                        )
 
                         HorizontalDivider()
 
@@ -1313,4 +1253,33 @@ private fun RestoreEncryptedBackupDialog(
             }
         }
     )
+}
+
+@Composable
+private fun SecretSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange
+        )
+    }
 }

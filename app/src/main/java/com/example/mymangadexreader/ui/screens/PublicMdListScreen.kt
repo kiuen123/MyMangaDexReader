@@ -27,6 +27,7 @@ import com.example.mymangadexreader.data.repository.Result
 import com.example.mymangadexreader.data.repository.withinContentFilter
 import com.example.mymangadexreader.ui.components.AppTopBar
 import com.example.mymangadexreader.ui.components.ErrorState
+import com.example.mymangadexreader.ui.components.LoginRequiredDialog
 import com.example.mymangadexreader.ui.components.TopBarTitle
 import kotlinx.coroutines.launch
 
@@ -105,19 +106,10 @@ fun PublicMdListScreen(
     }
 
     if (showAuthDialog) {
-        AlertDialog(
-            onDismissRequest = { showAuthDialog = false },
-            title = { Text("Yêu cầu đăng nhập") },
-            text = { Text("Bạn cần đăng nhập MangaDex để theo dõi danh sách này.") },
-            confirmButton = {
-                Button(onClick = {
-                    showAuthDialog = false
-                    onLoginClick()
-                }) { Text("Đăng nhập") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAuthDialog = false }) { Text("Để sau") }
-            }
+        LoginRequiredDialog(
+            message = "Bạn cần đăng nhập MangaDex để theo dõi danh sách này.",
+            onLogin = onLoginClick,
+            onDismiss = { showAuthDialog = false }
         )
     }
 

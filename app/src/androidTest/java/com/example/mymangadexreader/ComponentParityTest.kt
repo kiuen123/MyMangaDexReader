@@ -1,10 +1,14 @@
 package com.example.mymangadexreader
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -13,14 +17,18 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -29,22 +37,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mymangadexreader.ui.components.AppTopBar
 import com.example.mymangadexreader.ui.components.ErrorState
+import com.example.mymangadexreader.ui.components.LoginRequiredDialog
+import com.example.mymangadexreader.ui.components.SettingSwitchRow
+import com.example.mymangadexreader.ui.components.SettingsSectionCard
 import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.components.loadMoreFooter
 import com.example.mymangadexreader.ui.theme.MyMangaDexReaderTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -417,5 +433,188 @@ class ComponentParityTest {
                 }
             }
         )
+    }
+
+    @Composable
+    private fun LegacySettingsSectionCard(
+        title: String,
+        icon: ImageVector? = null,
+        content: @Composable ColumnScope.() -> Unit
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (icon != null) {
+                        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                content()
+            }
+        }
+    }
+
+    @Composable
+    private fun LegacySettingSwitchRow(
+        title: String,
+        subtitle: String,
+        checked: Boolean,
+        onCheckedChange: (Boolean) -> Unit
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onCheckedChange(!checked) }
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(title, fontWeight = FontWeight.Medium)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
+        }
+    }
+
+    @Test
+    fun settingSwitchRowCheckedMatchesLegacy() {
+        assertSamePixels(
+            old = {
+                LegacySettingSwitchRow(
+                    title = "Giữ màn hình luôn sáng",
+                    subtitle = "Không tự tắt màn hình khi đang đọc",
+                    checked = true,
+                    onCheckedChange = {}
+                )
+            },
+            new = {
+                SettingSwitchRow(
+                    title = "Giữ màn hình luôn sáng",
+                    subtitle = "Không tự tắt màn hình khi đang đọc",
+                    checked = true,
+                    onCheckedChange = {}
+                )
+            }
+        )
+    }
+
+    @Test
+    fun settingSwitchRowUncheckedMatchesLegacy() {
+        assertSamePixels(
+            old = {
+                LegacySettingSwitchRow(
+                    title = "Tự cắt viền trắng",
+                    subtitle = "Loại bỏ khoảng trắng dư ở mép trang truyện",
+                    checked = false,
+                    onCheckedChange = {}
+                )
+            },
+            new = {
+                SettingSwitchRow(
+                    title = "Tự cắt viền trắng",
+                    subtitle = "Loại bỏ khoảng trắng dư ở mép trang truyện",
+                    checked = false,
+                    onCheckedChange = {}
+                )
+            }
+        )
+    }
+
+    @Test
+    fun settingsSectionCardWithIconMatchesLegacy() {
+        assertSamePixels(
+            old = {
+                LegacySettingsSectionCard(title = "Giao diện", icon = Icons.Default.Palette) {
+                    Text("Nội dung mẫu")
+                }
+            },
+            new = {
+                SettingsSectionCard(title = "Giao diện", icon = Icons.Default.Palette) {
+                    Text("Nội dung mẫu")
+                }
+            }
+        )
+    }
+
+    @Test
+    fun settingsSectionCardWithoutIconMatchesLegacy() {
+        assertSamePixels(
+            old = {
+                LegacySettingsSectionCard(title = "Trình đọc mặc định") {
+                    Text("Nội dung mẫu")
+                }
+            },
+            new = {
+                SettingsSectionCard(title = "Trình đọc mặc định") {
+                    Text("Nội dung mẫu")
+                }
+            }
+        )
+    }
+
+    @Test
+    fun loginRequiredDialogDisplaysExpectedTexts() {
+        rule.setContent {
+            MyMangaDexReaderTheme {
+                LoginRequiredDialog(
+                    message = "Bạn cần đăng nhập để tiếp tục.",
+                    onLogin = {},
+                    onDismiss = {},
+                    dismissLabel = "Hủy"
+                )
+            }
+        }
+        rule.onNodeWithText("Yêu cầu đăng nhập").assertIsDisplayed()
+        rule.onNodeWithText("Bạn cần đăng nhập để tiếp tục.").assertIsDisplayed()
+        rule.onNodeWithText("Đăng nhập").assertIsDisplayed()
+        rule.onNodeWithText("Hủy").assertIsDisplayed()
+    }
+
+    @Test
+    fun loginRequiredDialogConfirmCallsDismissBeforeLogin() {
+        val events = mutableListOf<String>()
+        rule.setContent {
+            MyMangaDexReaderTheme {
+                LoginRequiredDialog(
+                    message = "Nội dung",
+                    onLogin = { events.add("login") },
+                    onDismiss = { events.add("dismiss") }
+                )
+            }
+        }
+        rule.onNodeWithText("Đăng nhập").performClick()
+        assertEquals(listOf("dismiss", "login"), events)
+    }
+
+    @Test
+    fun loginRequiredDialogDismissCallsOnlyDismiss() {
+        val events = mutableListOf<String>()
+        rule.setContent {
+            MyMangaDexReaderTheme {
+                LoginRequiredDialog(
+                    message = "Nội dung",
+                    onLogin = { events.add("login") },
+                    onDismiss = { events.add("dismiss") }
+                )
+            }
+        }
+        rule.onNodeWithText("Để sau").performClick()
+        assertEquals(listOf("dismiss"), events)
     }
 }

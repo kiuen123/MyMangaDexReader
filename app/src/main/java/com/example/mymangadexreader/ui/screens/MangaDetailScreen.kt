@@ -71,6 +71,7 @@ import com.example.mymangadexreader.data.LanguageOption
 import com.example.mymangadexreader.ui.components.AppTopBar
 import com.example.mymangadexreader.ui.components.ErrorState
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
+import com.example.mymangadexreader.ui.components.LoginRequiredDialog
 import com.example.mymangadexreader.ui.components.ReportDialog
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.reader.rememberGalleryPermission
@@ -115,19 +116,10 @@ fun MangaDetailScreen(
     }
 
     if (uiState.showAuthRequiredDialog) {
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissAuthRequiredDialog() },
-            title = { Text("Yêu cầu đăng nhập") },
-            text = { Text("Tính năng Follow, Chấm điểm, Thư viện và MDList cần tài khoản MangaDex. Bạn có muốn đăng nhập không?") },
-            confirmButton = {
-                Button(onClick = {
-                    viewModel.dismissAuthRequiredDialog()
-                    onLoginClick()
-                }) { Text("Đăng nhập") }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.dismissAuthRequiredDialog() }) { Text("Để sau") }
-            }
+        LoginRequiredDialog(
+            message = "Tính năng Follow, Chấm điểm, Thư viện và MDList cần tài khoản MangaDex. Bạn có muốn đăng nhập không?",
+            onLogin = onLoginClick,
+            onDismiss = { viewModel.dismissAuthRequiredDialog() }
         )
     }
 

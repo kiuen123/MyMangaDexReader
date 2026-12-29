@@ -53,6 +53,8 @@ import com.example.mymangadexreader.data.secret.SecretModeManager
 import com.example.mymangadexreader.ui.components.AppTopBar
 import com.example.mymangadexreader.ui.components.AppUpdateDialog
 import com.example.mymangadexreader.ui.components.LanguagePickerDialog
+import com.example.mymangadexreader.ui.components.SettingSwitchRow
+import com.example.mymangadexreader.ui.components.SettingsSectionCard
 import com.example.mymangadexreader.ui.components.TopBarTitle
 import com.example.mymangadexreader.ui.screens.secret.SecretAuthDialogMode
 import com.example.mymangadexreader.ui.screens.secret.SecretUnlockDialog
@@ -349,7 +351,7 @@ fun SettingsScreen(
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Tiết kiệm dữ liệu (Data Saver)",
                     subtitle = "Tải ảnh chất lượng nhẹ hơn",
                     checked = dataSaver,
@@ -358,7 +360,7 @@ fun SettingsScreen(
                         AppPreferences.dataSaver = it
                     }
                 )
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Chuyển trang bằng nút âm lượng",
                     subtitle = "Dùng phím +/- để sang trang khi đọc",
                     checked = volumeKeyNav,
@@ -367,7 +369,7 @@ fun SettingsScreen(
                         AppPreferences.volumeKeyNavigation = it
                     }
                 )
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Giữ màn hình luôn sáng",
                     subtitle = "Không tự tắt màn hình trong trình đọc",
                     checked = keepScreenOn,
@@ -376,7 +378,7 @@ fun SettingsScreen(
                         AppPreferences.keepScreenOn = it
                     }
                 )
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Tự cắt viền trắng",
                     subtitle = "Loại bỏ khoảng trắng dư ở mép trang truyện",
                     checked = autoCropBorders,
@@ -385,7 +387,7 @@ fun SettingsScreen(
                         AppPreferences.autoCropBorders = it
                     }
                 )
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Đồng bộ đã đọc lên MangaDex",
                     subtitle = "Tự động đánh dấu chương đã đọc trên tài khoản",
                     checked = syncReadingMarkers,
@@ -398,7 +400,7 @@ fun SettingsScreen(
 
             // ── Thông báo nền ──
             SettingsSectionCard(title = "Thông báo chapter mới", icon = Icons.Default.NotificationsActive) {
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Tự động kiểm tra nền",
                     subtitle = "Kiểm tra truyện theo dõi định kỳ bằng WorkManager",
                     checked = bgUpdatesEnabled,
@@ -453,7 +455,7 @@ fun SettingsScreen(
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Tự động xóa chương offline khi đọc xong",
                     subtitle = "Xóa file tải về sau khi đọc tới trang cuối và thoát",
                     checked = autoDeleteOffline,
@@ -462,7 +464,7 @@ fun SettingsScreen(
                         AppPreferences.autoDeleteOfflineAfterRead = it
                     }
                 )
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Tự tải chương mới (Thư viện / MDList)",
                     subtitle = "Tự động tải chương mới nhất khi kiểm tra nền phát hiện cập nhật",
                     checked = autoDownloadNew,
@@ -471,7 +473,7 @@ fun SettingsScreen(
                         AppPreferences.autoDownloadNewChapters = it
                     }
                 )
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Chỉ tải khi dùng Wi-Fi",
                     subtitle = "Tiết kiệm dữ liệu di động khi tải chương",
                     checked = downloadWifiOnly,
@@ -480,7 +482,7 @@ fun SettingsScreen(
                         AppPreferences.downloadWifiOnly = it
                     }
                 )
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Chỉ tải khi đang sạc",
                     subtitle = "Hạn chế hao pin khi tải hàng loạt chương",
                     checked = downloadChargingOnly,
@@ -548,7 +550,7 @@ fun SettingsScreen(
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Tự động sao lưu",
                     subtitle = "Lưu định kỳ vào thư mục bạn chọn, giữ 5 bản mới nhất",
                     checked = autoBackupEnabled,
@@ -671,7 +673,7 @@ fun SettingsScreen(
 
             // ── Bảo mật & Riêng tư ──
             SettingsSectionCard(title = "Bảo mật & Riêng tư", icon = Icons.Default.Lock) {
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Khóa ứng dụng (Vân tay / PIN)",
                     subtitle = "Yêu cầu xác thực thiết bị khi mở ứng dụng",
                     checked = appLockEnabled,
@@ -680,7 +682,7 @@ fun SettingsScreen(
                         AppPreferences.appLockEnabled = it
                     }
                 )
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Ẩn nội dung trong đa nhiệm",
                     subtitle = "Che màn hình xem trước và chặn chụp ảnh màn hình (FLAG_SECURE)",
                     checked = hideInRecents,
@@ -694,7 +696,7 @@ fun SettingsScreen(
             // ── Quản lý chế độ bí mật (chỉ hiển thị khi đã mở khóa) ──
             if (isSecretUnlocked) {
                 SettingsSectionCard(title = "Chế độ riêng tư", icon = Icons.Default.Lock) {
-                    SettingsSwitchRow(
+                    SettingSwitchRow(
                         title = "Tự khóa khi thu nhỏ ứng dụng",
                         subtitle = "Tự động quay về chế độ bình thường khi chuyển sang app khác",
                         checked = autoLockOnBg,
@@ -771,7 +773,7 @@ fun SettingsScreen(
                         .padding(vertical = 8.dp, horizontal = 4.dp)
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                SettingsSwitchRow(
+                SettingSwitchRow(
                     title = "Tự kiểm tra khi mở ứng dụng",
                     subtitle = "Thông báo khi có bản phát hành mới trên GitHub",
                     checked = autoCheckAppUpdate,
@@ -820,63 +822,6 @@ fun SettingsScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SettingsSectionCard(
-    title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (icon != null) {
-                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            content()
-        }
-    }
-}
-
-@Composable
-private fun SettingsSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, fontWeight = FontWeight.Medium)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

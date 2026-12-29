@@ -47,6 +47,7 @@ import coil.compose.AsyncImagePainter
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.example.mymangadexreader.data.NetworkMonitor
+import com.example.mymangadexreader.ui.components.SettingSwitchRow
 import com.example.mymangadexreader.ui.viewmodel.ReadingDirection
 import com.example.mymangadexreader.ui.viewmodel.ReadingMode
 import kotlinx.coroutines.CancellationException
@@ -106,7 +107,7 @@ fun ReaderSettingsBottomSheet(
             HorizontalDivider()
 
             if (hasMangaId) {
-                ReaderSettingSwitchRow(
+                SettingSwitchRow(
                     title = "Lưu cấu hình riêng cho truyện này",
                     subtitle = "Ghi nhớ chế độ đọc, hướng lật, trang đôi & cắt viền cho riêng bộ này",
                     checked = perMangaSettingsEnabled,
@@ -153,7 +154,7 @@ fun ReaderSettingsBottomSheet(
                     }
                 }
 
-                ReaderSettingSwitchRow(
+                SettingSwitchRow(
                     title = "Đọc 2 trang cạnh nhau",
                     subtitle = "Hiển thị 2 trang cùng lúc trên màn hình rộng/tablet",
                     checked = doublePageSpread,
@@ -198,14 +199,14 @@ fun ReaderSettingsBottomSheet(
                 )
             }
 
-            ReaderSettingSwitchRow(
+            SettingSwitchRow(
                 title = "Tự cắt viền trắng",
                 subtitle = "Loại bỏ khoảng trắng dư ở mép trang truyện",
                 checked = autoCropBorders,
                 onCheckedChange = { onToggleAutoCropBorders() }
             )
 
-            ReaderSettingSwitchRow(
+            SettingSwitchRow(
                 title = "Bộ lọc ánh sáng xanh",
                 subtitle = "Phủ lớp màu ấm giúp dịu mắt khi đọc ban đêm",
                 checked = blueLightFilter,
@@ -213,7 +214,7 @@ fun ReaderSettingsBottomSheet(
             )
 
             if (showDataSaverOption) {
-                ReaderSettingSwitchRow(
+                SettingSwitchRow(
                     title = "Tiết kiệm dữ liệu (Data Saver)",
                     subtitle = "Tải ảnh dung lượng nhẹ hơn từ MangaDex",
                     checked = dataSaver,
@@ -221,14 +222,14 @@ fun ReaderSettingsBottomSheet(
                 )
             }
 
-            ReaderSettingSwitchRow(
+            SettingSwitchRow(
                 title = "Chuyển trang bằng nút âm lượng",
                 subtitle = "Âm lượng (-) sang trang sau, (+) về trang trước",
                 checked = volumeKeyNavigation,
                 onCheckedChange = { onToggleVolumeKeyNav() }
             )
 
-            ReaderSettingSwitchRow(
+            SettingSwitchRow(
                 title = "Giữ màn hình luôn sáng",
                 subtitle = "Không tự tắt màn hình khi đang đọc",
                 checked = keepScreenOn,
@@ -253,33 +254,6 @@ fun ReaderSettingsBottomSheet(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun ReaderSettingSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, fontWeight = FontWeight.Medium)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
