@@ -2,45 +2,28 @@ package com.example.mymangadexreader.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.SortByAlpha
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
 import com.example.mymangadexreader.data.AppPreferences
 import com.example.mymangadexreader.data.ChapterNavigationManager
 import com.example.mymangadexreader.data.DownloadManager
@@ -62,14 +45,18 @@ import com.example.mymangadexreader.ui.components.ReportDialog
 import com.example.mymangadexreader.ui.reader.PageImageActionsHelper
 import com.example.mymangadexreader.ui.reader.rememberGalleryPermission
 import com.example.mymangadexreader.ui.screens.detail.ChapterItem
+import com.example.mymangadexreader.ui.screens.detail.ChapterListHeader
 import com.example.mymangadexreader.ui.screens.detail.ContinueReadingCard
 import com.example.mymangadexreader.ui.screens.detail.CoverGalleryDialog
+import com.example.mymangadexreader.ui.screens.detail.MangaDetailActionsRow
+import com.example.mymangadexreader.ui.screens.detail.MangaDetailCoverSection
+import com.example.mymangadexreader.ui.screens.detail.MangaDetailDescriptionSection
+import com.example.mymangadexreader.ui.screens.detail.MangaDetailTagsSection
 import com.example.mymangadexreader.ui.screens.detail.MdListSelectionDialog
 import com.example.mymangadexreader.ui.screens.detail.RatingPickerDialog
+import com.example.mymangadexreader.ui.screens.detail.RelatedMangaRow
+import com.example.mymangadexreader.ui.screens.detail.VolumeSelectorRow
 import kotlinx.coroutines.launch
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import com.example.mymangadexreader.ui.viewmodel.CHAPTERS_PER_PAGE
 import com.example.mymangadexreader.ui.viewmodel.MangaDetailViewModel
 import com.example.mymangadexreader.ui.viewmodel.toChapterInfo
 import com.example.mymangadexreader.ui.viewmodel.RelatedMangaItem
@@ -507,150 +494,26 @@ private fun MangaDetailContent(
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         // Cover + Info
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(130.dp)
-                        .aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onOpenCoverGallery() }
-                ) {
-                    AsyncImage(
-                        model = coverUrl,
-                        contentDescription = manga.attributes.getTitle(),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Surface(
-                        color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f),
-                        shape = RoundedCornerShape(topStart = 8.dp),
-                        modifier = Modifier.align(Alignment.BottomEnd)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PhotoLibrary,
-                                contentDescription = "Thư viện ảnh bìa",
-                                tint = androidx.compose.ui.graphics.Color.White,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = "Bìa",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = androidx.compose.ui.graphics.Color.White
-                            )
-                        }
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(manga.attributes.getTitle(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    if (creators.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(creators, key = { it.id }) { creator ->
-                                val creatorName = creator.attributes?.name ?: return@items
-                                AssistChip(
-                                    onClick = { onAuthorClick(creator.id, creatorName) },
-                                    label = {
-                                        Text(
-                                            text = creatorName,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                    }
-                    manga.attributes.status?.let {
-                        AssistChip(onClick = {}, label = { Text(it.replaceFirstChar { c -> c.uppercase() }) })
-                    }
-                    manga.attributes.year?.let {
-                        Text("Năm: $it", style = MaterialTheme.typography.labelSmall)
-                    }
-                    statistics?.let { stats ->
-                        val score = stats.rating?.bayesian ?: stats.rating?.average
-                        val scoreText = score?.let { String.format(java.util.Locale.US, "%.2f", it) }
-                        if (scoreText != null || stats.follows > 0) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = buildString {
-                                    if (scoreText != null) append("⭐ $scoreText")
-                                    if (scoreText != null && stats.follows > 0) append(" • ")
-                                    if (stats.follows > 0) append("${stats.follows} theo dõi")
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
+            MangaDetailCoverSection(
+                manga = manga,
+                coverUrl = coverUrl,
+                creators = creators,
+                statistics = statistics,
+                onOpenCoverGallery = onOpenCoverGallery,
+                onAuthorClick = onAuthorClick
+            )
         }
 
         // Follow & Rating action buttons
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                FilledTonalButton(
-                    onClick = onToggleFollow,
-                    enabled = !isTogglingFollow,
-                    modifier = Modifier.weight(1f),
-                    colors = if (isFollowing) {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.primary
-                        )
-                    } else {
-                        ButtonDefaults.filledTonalButtonColors()
-                    }
-                ) {
-                    if (isTogglingFollow) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(
-                            imageVector = if (isFollowing) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isFollowing) "Đang theo dõi" else "Theo dõi")
-                }
-
-                OutlinedButton(
-                    onClick = onRateClick,
-                    enabled = !isSettingRating,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    if (isSettingRating) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(
-                            imageVector = if (userRating != null) Icons.Default.Star else Icons.Default.StarBorder,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = if (userRating != null) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (userRating != null) "Đã chấm: $userRating/10" else "Chấm điểm")
-                }
-            }
+            MangaDetailActionsRow(
+                isFollowing = isFollowing,
+                isTogglingFollow = isTogglingFollow,
+                userRating = userRating,
+                isSettingRating = isSettingRating,
+                onToggleFollow = onToggleFollow,
+                onRateClick = onRateClick
+            )
         }
 
         val commentThreadId = statistics?.comments?.threadId
@@ -683,23 +546,7 @@ private fun MangaDetailContent(
         val tags = manga.attributes.tags?.filter { it.attributes != null }
         if (!tags.isNullOrEmpty()) {
             item {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    tags.take(5).forEach { tag ->
-                        SuggestionChip(onClick = {}, label = {
-                            Text(
-                                text = tag.attributes!!.getName(),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        })
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
+                MangaDetailTagsSection(tags = tags)
             }
         }
 
@@ -707,68 +554,17 @@ private fun MangaDetailContent(
         item {
             val desc = manga.attributes.getDescription()
             if (desc.isNotBlank()) {
-                Text(
-                    text = desc,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    maxLines = 5,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(16.dp))
+                MangaDetailDescriptionSection(description = desc)
             }
         }
 
         // Related Manga section
         if (relatedManga.isNotEmpty()) {
             item {
-                Text(
-                    text = "Truyện liên quan",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                RelatedMangaRow(
+                    relatedManga = relatedManga,
+                    onRelatedMangaClick = onRelatedMangaClick
                 )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(relatedManga, key = { it.manga.id }) { item ->
-                        val relCover = item.manga.relationships.firstOrNull { it.type == "cover_art" }
-                        val relCoverUrl = relCover?.attributes?.fileName?.let { buildCoverUrl(item.manga.id, it, 256) }
-                        Card(
-                            onClick = { onRelatedMangaClick(item.manga.id) },
-                            modifier = Modifier.width(116.dp),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Column {
-                                AsyncImage(
-                                    model = relCoverUrl,
-                                    contentDescription = item.manga.attributes.getTitle(),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(2f / 3f)
-                                )
-                                Column(modifier = Modifier.padding(6.dp)) {
-                                    Text(
-                                        text = item.relationLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = item.manga.attributes.getTitle(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(14.dp))
             }
         }
 
@@ -796,190 +592,68 @@ private fun MangaDetailContent(
 
         // Chapter list header with language selector + sort
         item {
-            HorizontalDivider()
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Bookmark, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    val isAllLanguages = selectedLanguageCode == "all"
-                    val langFlag = selectedLanguageDisplay.trim().split(" ").firstOrNull() ?: ""
-                    Text(
-                        text = when {
-                            isChaptersLoading -> "Đang tải..."
-                            isAllLanguages -> "Danh sách chương"
-                            else -> "${chapters.size} chương • $langFlag"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (filteredChapters.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                isMultiSelectMode = !isMultiSelectMode
-                                if (!isMultiSelectMode) selectedForDownload = emptySet()
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Checklist,
-                                contentDescription = "Chọn nhiều chương để tải",
-                                tint = if (isMultiSelectMode) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    // Sort order toggle button
-                    IconButton(onClick = onToggleSort) {
-                        Icon(
-                            imageVector = if (sortDescending) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                            contentDescription = if (sortDescending) "Mới nhất trước" else "Cũ nhất trước",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    // Per-manga language picker
-                    OutlinedButton(
-                        onClick = onPickLanguage,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(selectedLanguageDisplay, style = MaterialTheme.typography.labelSmall)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(14.dp))
-                    }
-                }
-            }
-            HorizontalDivider()
-            if (missingChapters.isNotEmpty()) {
-                val preview = missingChapters.take(8).joinToString(", ") { "Ch.$it" }
-                val suffix = if (missingChapters.size > 8) "… (+${missingChapters.size - 8})" else ""
-                Surface(
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Thiếu ${missingChapters.size} chương ở ngôn ngữ này: $preview$suffix",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                    }
-                }
-            }
-            if (isMultiSelectMode && filteredChapters.isNotEmpty()) {
-                val unreadNotDownloaded = filteredChapters.filter {
+            val unreadNotDownloaded = if (isMultiSelectMode && filteredChapters.isNotEmpty()) {
+                filteredChapters.filter {
                     it.id !in readChapterIds && it.id !in downloadedMap && it.id !in downloadingIds
                 }
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                TextButton(
-                                    onClick = {
-                                        selectedForDownload = unreadNotDownloaded.map { it.id }.toSet()
-                                    }
-                                ) {
-                                    Text("Chưa đọc (${unreadNotDownloaded.size})", style = MaterialTheme.typography.labelSmall)
-                                }
-                                TextButton(
-                                    onClick = {
-                                        selectedForDownload = filteredChapters.map { it.id }.toSet()
-                                    }
-                                ) {
-                                    Text("Tất cả", style = MaterialTheme.typography.labelSmall)
-                                }
-                                TextButton(onClick = { selectedForDownload = emptySet() }) {
-                                    Text("Bỏ chọn", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                            Button(
-                                onClick = {
-                                    val targets = filteredChapters.filter { it.id in selectedForDownload }
-                                    targets.forEach { ch ->
-                                        ChapterDownloadWorker.enqueue(
-                                            context = context,
-                                            chapterId = ch.id,
-                                            chapterTitle = ch.attributes.getDisplayTitle(),
-                                            mangaId = manga.id,
-                                            mangaTitle = manga.attributes.getTitle(),
-                                            dataSaver = AppPreferences.dataSaver
-                                        )
-                                    }
-                                    selectedForDownload = emptySet()
-                                    isMultiSelectMode = false
-                                },
-                                enabled = selectedForDownload.isNotEmpty(),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text("Tải (${selectedForDownload.size})", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                        if (selectedForDownload.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        onMarkChaptersRead(selectedForDownload.toList())
-                                        selectedForDownload = emptySet()
-                                        isMultiSelectMode = false
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                                ) {
-                                    Text("Đánh dấu đã đọc", style = MaterialTheme.typography.labelSmall)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        onMarkChaptersUnread(selectedForDownload.toList())
-                                        selectedForDownload = emptySet()
-                                        isMultiSelectMode = false
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                                ) {
-                                    Text("Chưa đọc", style = MaterialTheme.typography.labelSmall)
-                                }
-                                if (selectedForDownload.size == 1) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            onMarkReadUpTo(selectedForDownload.first(), navChapters)
-                                            selectedForDownload = emptySet()
-                                            isMultiSelectMode = false
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                                    ) {
-                                        Text("Đọc đến đây", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            } else {
+                emptyList()
             }
+            ChapterListHeader(
+                isChaptersLoading = isChaptersLoading,
+                chaptersCount = chapters.size,
+                selectedLanguageCode = selectedLanguageCode,
+                selectedLanguageDisplay = selectedLanguageDisplay,
+                hasFilteredChapters = filteredChapters.isNotEmpty(),
+                isMultiSelectMode = isMultiSelectMode,
+                sortDescending = sortDescending,
+                missingChapters = missingChapters,
+                unreadNotDownloadedCount = unreadNotDownloaded.size,
+                selectedCount = selectedForDownload.size,
+                onToggleMultiSelect = {
+                    isMultiSelectMode = !isMultiSelectMode
+                    if (!isMultiSelectMode) selectedForDownload = emptySet()
+                },
+                onToggleSort = onToggleSort,
+                onPickLanguage = onPickLanguage,
+                onSelectUnread = {
+                    selectedForDownload = unreadNotDownloaded.map { it.id }.toSet()
+                },
+                onSelectAll = {
+                    selectedForDownload = filteredChapters.map { it.id }.toSet()
+                },
+                onClearSelection = { selectedForDownload = emptySet() },
+                onDownloadSelected = {
+                    val targets = filteredChapters.filter { it.id in selectedForDownload }
+                    targets.forEach { ch ->
+                        ChapterDownloadWorker.enqueue(
+                            context = context,
+                            chapterId = ch.id,
+                            chapterTitle = ch.attributes.getDisplayTitle(),
+                            mangaId = manga.id,
+                            mangaTitle = manga.attributes.getTitle(),
+                            dataSaver = AppPreferences.dataSaver
+                        )
+                    }
+                    selectedForDownload = emptySet()
+                    isMultiSelectMode = false
+                },
+                onMarkSelectedRead = {
+                    onMarkChaptersRead(selectedForDownload.toList())
+                    selectedForDownload = emptySet()
+                    isMultiSelectMode = false
+                },
+                onMarkSelectedUnread = {
+                    onMarkChaptersUnread(selectedForDownload.toList())
+                    selectedForDownload = emptySet()
+                    isMultiSelectMode = false
+                },
+                onMarkReadUpToSelected = {
+                    onMarkReadUpTo(selectedForDownload.first(), navChapters)
+                    selectedForDownload = emptySet()
+                    isMultiSelectMode = false
+                }
+            )
         }
 
         // Loading chapters
@@ -1057,28 +731,11 @@ private fun MangaDetailContent(
             // Volume selector row (only when volumes exist)
             if (hasVolumes && volumeKeys.size > 1) {
                 item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // "Tất cả" chip
-                        item {
-                            FilterChip(
-                                selected = selectedVolume == null,
-                                onClick = { onVolumeSelect(null) },
-                                label = { Text("Tất cả", style = MaterialTheme.typography.labelMedium) }
-                            )
-                        }
-                        items(volumeKeys) { volKey ->
-                            val label = if (volKey.isBlank()) "?" else "Vol.$volKey"
-                            FilterChip(
-                                selected = selectedVolume == volKey,
-                                onClick = { onVolumeSelect(volKey) },
-                                label = { Text(label, style = MaterialTheme.typography.labelMedium) }
-                            )
-                        }
-                    }
-                    HorizontalDivider()
+                    VolumeSelectorRow(
+                        volumeKeys = volumeKeys,
+                        selectedVolume = selectedVolume,
+                        onVolumeSelect = onVolumeSelect
+                    )
                 }
             }
 
