@@ -74,9 +74,11 @@ ui/
 **Files:**
 - Create: `A/ComponentParityTest.kt`
 
-- [ ] **Step 1:** Tạo nhánh `refactor/ui-components` từ `main`. Build bản debug, cài lên hai máy ảo.
-- [ ] **Step 2:** Chụp ảnh gốc trên cả hai máy bằng `adb -s <serial> exec-out screencap -p`: Trang chủ (truyện, tác giả, nhóm), Thư viện, MDList, MDList công khai, Lịch sử, Dấu trang, Tải xuống, Updates, Tác giả, Nhóm dịch, Chi tiết truyện, Cài đặt (cuộn hết), Thống kê, Hồ sơ, trình đọc (cuộn, từng trang, thanh công cụ, hộp thoại nhấn giữ), các tab riêng tư. Chụp thêm sáng/tối, mất mạng (khối lỗi), chưa đăng nhập. Lưu ngoài repo.
-- [ ] **Step 3:** Viết hàm so ảnh. Trước khi thay một component, chép bản cũ vào file test này với tên `Legacy...`, vẽ hai bản cùng dữ liệu cố định rồi so từng điểm ảnh:
+- [x] **Step 1:** Tạo nhánh `refactor/ui-components` từ `main`. Build bản debug, cài lên hai máy ảo.
+- [x] **Step 2:** Chụp ảnh gốc trên cả hai máy bằng `adb -s <serial> exec-out screencap -p`: Trang chủ (truyện, tác giả, nhóm), Thư viện, MDList, MDList công khai, Lịch sử, Dấu trang, Tải xuống, Updates, Tác giả, Nhóm dịch, Chi tiết truyện, Cài đặt (cuộn hết), Thống kê, Hồ sơ, trình đọc (cuộn, từng trang, thanh công cụ, hộp thoại nhấn giữ), các tab riêng tư. Chụp thêm sáng/tối, mất mạng (khối lỗi), chưa đăng nhập. Lưu ngoài repo.
+- [x] **Step 3:** Viết hàm so ảnh. Trước khi thay một component, chép bản cũ vào file test này với tên `Legacy...`, vẽ hai bản cùng dữ liệu cố định rồi so từng điểm ảnh:
+
+> Lưu ý: So ảnh phải vẽ hai bản lần lượt tại cùng một vị trí trên màn hình (ví dụ đổi cờ `showNew` trong cùng một `Box`), vì Android vẽ bóng đổ phụ thuộc vị trí nên xếp chồng dọc sẽ luôn lệch điểm ảnh.
 
 ```kotlin
 class ComponentParityTest {
@@ -98,8 +100,8 @@ class ComponentParityTest {
 }
 ```
 
-- [ ] **Step 4:** Tự kiểm tra công cụ: so một `Text` với chính nó phải đạt, so với `Text` có lề thêm 1dp phải trượt.
-- [ ] **Step 5:** Chạy bằng cách cài rồi gọi `am instrument` cho đúng máy. **Không dùng `connectedDebugAndroidTest`**: lệnh đó chạy trên mọi máy ảo đang mở và gỡ app khi xong, làm mất đăng nhập và dữ liệu.
+- [x] **Step 4:** Tự kiểm tra công cụ: so một `Text` với chính nó phải đạt, so với `Text` có lề thêm 1dp phải trượt.
+- [x] **Step 5:** Chạy bằng cách cài rồi gọi `am instrument` cho đúng máy. **Không dùng `connectedDebugAndroidTest`**: lệnh đó chạy trên mọi máy ảo đang mở và gỡ app khi xong, làm mất đăng nhập và dữ liệu.
 
 ```
 ./gradlew assembleDebug assembleDebugAndroidTest
@@ -108,7 +110,7 @@ adb -s <serial> install -r <apk androidTest>
 adb -s <serial> shell am instrument -w -e class com.example.mymangadexreader.ComponentParityTest com.example.mymangadexreader.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-- [ ] **Step 6:** Commit `test(ui): add a pixel parity check for shared components`.
+- [x] **Step 6:** Commit `test(ui): add a pixel parity check for shared components`.
 
 ### Task 2: Hàm định dạng và khối trạng thái
 
@@ -134,12 +136,12 @@ fun LazyGridScope.loadMoreFooter(
 )
 ```
 
-- [ ] **Step 1:** Viết `FormattersTest` cho 0 byte, KB, MB, 999, 1.000, 1.000.000; chạy phải trượt vì chưa có hàm. Chuyển hàm sang, chạy lại phải đạt. `formatApkSize` có cách làm tròn khác nên để nguyên.
-- [ ] **Step 2:** Viết `ErrorState`. Nhóm 12dp truyền `Modifier.align(Center).padding(16.dp)`. Nhóm 16dp (Home, MdList, PublicMdList, Reader) truyền `padding(start = 16.dp, top = 16.dp, end = 16.dp)` và `spacing = 16.dp`, tương đương `Text` có lề 16dp hiện tại.
-- [ ] **Step 3:** Thêm test so ảnh cho cả hai nhóm, rồi thay ở các màn hình. Xóa `LoadError` trong `PublicMdListScreen`.
-- [ ] **Step 4:** Viết `loadMoreFooter` và thay ở 5 màn hình; khu vực riêng tư truyền `indicatorSize = 28.dp`, không truyền lỗi. Home và Author vẫn giữ câu báo lỗi dự phòng riêng.
-- [ ] **Step 5:** Để nguyên khối lỗi của Library (nút có icon), Profile, danh sách chương trong GroupDetail và mọi khối "trống": mỗi chỗ một kiểu, gom lại chỉ thêm tham số.
-- [ ] **Step 6:** Test, build, commit `refactor(ui): share error, load-more and formatting code`.
+- [x] **Step 1:** Viết `FormattersTest` cho 0 byte, KB, MB, 999, 1.000, 1.000.000; chạy phải trượt vì chưa có hàm. Chuyển hàm sang, chạy lại phải đạt. `formatApkSize` có cách làm tròn khác nên để nguyên.
+- [x] **Step 2:** Viết `ErrorState`. Nhóm 12dp truyền `Modifier.align(Center).padding(16.dp)`. Nhóm 16dp (Home, MdList, PublicMdList, Reader) truyền `padding(start = 16.dp, top = 16.dp, end = 16.dp)` và `spacing = 16.dp`, tương đương `Text` có lề 16dp hiện tại.
+- [x] **Step 3:** Thêm test so ảnh cho cả hai nhóm, rồi thay ở các màn hình. Xóa `LoadError` trong `PublicMdListScreen`.
+- [x] **Step 4:** Viết `loadMoreFooter` và thay ở 5 màn hình; khu vực riêng tư truyền `indicatorSize = 28.dp`, không truyền lỗi. Home và Author vẫn giữ câu báo lỗi dự phòng riêng.
+- [x] **Step 5:** Để nguyên khối lỗi của Library (nút có icon), Profile, danh sách chương trong GroupDetail và mọi khối "trống": mỗi chỗ một kiểu, gom lại chỉ thêm tham số.
+- [x] **Step 6:** Test, build, commit `refactor(ui): share error, load-more and formatting code`.
 
 ### Task 3: Thanh tiêu đề, hộp thoại đăng nhập, dòng cài đặt
 
@@ -171,11 +173,11 @@ fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, onChecke
 fun SettingsSectionCard(title: String, icon: ImageVector? = null, content: @Composable ColumnScope.() -> Unit)
 ```
 
-- [ ] **Step 1:** `AppTopBar` gồm nút quay lại và nền `primaryContainer`. Trước khi thay từng màn hình, đối chiếu màu nền và tiêu đề; khác thì dùng slot `title`. MangaDetail có tiêu đề không đậm nên tự truyền `title`. Updates truyền `subtitleColor = onSurfaceVariant`. Bốn tiêu đề đang không giới hạn dòng (Dấu trang, Tải xuống, Cài đặt, Thống kê) truyền `maxLines = Int.MAX_VALUE`.
-- [ ] **Step 2:** Không dùng cho hai trình đọc và hộp thoại Cloudflare.
-- [ ] **Step 3:** `LoginRequiredDialog` gọi `onDismiss()` rồi `onLogin()`, đúng thứ tự hiện tại. `ReportDialog` truyền `dismissLabel = "Hủy"`.
-- [ ] **Step 4:** `SettingSwitchRow` thay `SettingsSwitchRow` và `ReaderSettingSwitchRow`. Năm dòng của khu vực riêng tư khác cả lề lẫn cách chạm, nên gom thành một hàm `private SecretSwitchRow` ngay trong file đó.
-- [ ] **Step 5:** So ảnh, test, build, commit `refactor(ui): share top bar, login dialog and setting rows`.
+- [x] **Step 1:** `AppTopBar` gồm nút quay lại và nền `primaryContainer`. Trước khi thay từng màn hình, đối chiếu màu nền và tiêu đề; khác thì dùng slot `title`. MangaDetail có tiêu đề không đậm nên tự truyền `title`. Updates truyền `subtitleColor = onSurfaceVariant`. Bốn tiêu đề đang không giới hạn dòng (Dấu trang, Tải xuống, Cài đặt, Thống kê) truyền `maxLines = Int.MAX_VALUE`.
+- [x] **Step 2:** Không dùng cho hai trình đọc và hộp thoại Cloudflare.
+- [x] **Step 3:** `LoginRequiredDialog` gọi `onDismiss()` rồi `onLogin()`, đúng thứ tự hiện tại. `ReportDialog` truyền `dismissLabel = "Hủy"`.
+- [x] **Step 4:** `SettingSwitchRow` thay `SettingsSwitchRow` và `ReaderSettingSwitchRow`. Năm dòng của khu vực riêng tư khác cả lề lẫn cách chạm, nên gom thành một hàm `private SecretSwitchRow` ngay trong file đó.
+- [x] **Step 5:** So ảnh, test, build, commit `refactor(ui): share top bar, login dialog and setting rows`.
 
 ### Task 4: Lưới truyện và tự tải thêm
 
@@ -207,11 +209,11 @@ fun LoadMoreEffect(
 )
 ```
 
-- [ ] **Step 1:** `CoverGrid` chỉ bọc `LazyVerticalGrid`. Bốn lưới Compact không truyền `modifier`; năm lưới Comfortable truyền `Modifier.fillMaxSize()`, như hiện tại.
-- [ ] **Step 2:** `LoadMoreEffect` dùng `rememberUpdatedState` cho hai lambda, `derivedStateOf` cho kết quả và `LaunchedEffect(kết quả)` để gọi tải.
-- [ ] **Step 3:** Home và Author tiếp tục gọi `shouldAutoLoadMore` với `mangaList.size`; ba màn hình riêng tư tiếp tục dùng `totalInLayout`. Không gộp hai cách đếm, vì thời điểm tải sẽ đổi.
+- [x] **Step 1:** `CoverGrid` chỉ bọc `LazyVerticalGrid`. Bốn lưới Compact không truyền `modifier`; năm lưới Comfortable truyền `Modifier.fillMaxSize()`, như hiện tại.
+- [x] **Step 2:** `LoadMoreEffect` dùng `rememberUpdatedState` cho hai lambda, `derivedStateOf` cho kết quả và `LaunchedEffect(kết quả)` để gọi tải.
+- [x] **Step 3:** Home và Author tiếp tục gọi `shouldAutoLoadMore` với `mangaList.size`; ba màn hình riêng tư tiếp tục dùng `totalInLayout`. Không gộp hai cách đếm, vì thời điểm tải sẽ đổi.
 - [ ] **Step 4:** Trên máy ảo: cuộn ba trang liên tiếp ở Home, Author, SecretHome; tắt mạng giữa chừng ở Home phải hiện nút thử lại và không tự gọi liên tục.
-- [ ] **Step 5:** Test, build, commit `refactor(ui): share the cover grid and load-more trigger`.
+- [x] **Step 5:** Test, build, commit `refactor(ui): share the cover grid and load-more trigger`.
 
 ### Task 5: Thẻ bìa và dòng có bìa
 
@@ -246,12 +248,12 @@ fun CoverListRow(
 )
 ```
 
-- [ ] **Step 1:** Chuyển `MangaCard` sang file riêng, giữ nguyên chữ ký để nơi gọi chỉ đổi import.
-- [ ] **Step 2:** `MangaCard`, `LibraryMangaCard`, `SecretGalleryCard` giữ vỏ `Card` của mình, ruột dùng `CoverCardBody`. Library truyền bo góc 10dp, `bodySmall`, lề 8/6dp và vẫn lấy bìa cỡ 256.
-- [ ] **Step 3:** Năm dòng có bìa dùng `CoverListRow`. Cỡ bìa giữ nguyên: lịch sử 64×90, dấu trang 56×80, Updates và hai dòng riêng tư 64×92. Dấu trang giữ nền và icon thay thế qua slot `cover`. Hai dòng riêng tư giữ thao tác chạm bìa để mở chi tiết.
-- [ ] **Step 4:** Màn hình thường truyền `LocalContext.current.imageLoader`; khu vực riêng tư truyền `NhentaiImageLoader.get(context)`. Claude tìm mọi nơi gọi trong `screens/secret/` để xác nhận.
-- [ ] **Step 5:** So ảnh ba thẻ và năm dòng: tên dài hai dòng, không có bìa, có/không có thống kê, bị blacklist.
-- [ ] **Step 6:** Test, build, commit `refactor(ui): build cover cards and rows from shared parts`.
+- [x] **Step 1:** Chuyển `MangaCard` sang file riêng, giữ nguyên chữ ký để nơi gọi chỉ đổi import.
+- [x] **Step 2:** `MangaCard`, `LibraryMangaCard`, `SecretGalleryCard` giữ vỏ `Card` của mình, ruột dùng `CoverCardBody`. Library truyền bo góc 10dp, `bodySmall`, lề 8/6dp và vẫn lấy bìa cỡ 256.
+- [x] **Step 3:** Năm dòng có bìa dùng `CoverListRow`. Cỡ bìa giữ nguyên: lịch sử 64×90, dấu trang 56×80, Updates và hai dòng riêng tư 64×92. Dấu trang giữ nền và icon thay thế qua slot `cover`. Hai dòng riêng tư giữ thao tác chạm bìa để mở chi tiết.
+- [x] **Step 4:** Màn hình thường truyền `LocalContext.current.imageLoader`; khu vực riêng tư truyền `NhentaiImageLoader.get(context)`. Claude tìm mọi nơi gọi trong `screens/secret/` để xác nhận.
+- [x] **Step 5:** So ảnh ba thẻ và năm dòng: tên dài hai dòng, không có bìa, có/không có thống kê, bị blacklist.
+- [x] **Step 6:** Test, build, commit `refactor(ui): build cover cards and rows from shared parts`.
 
 ### Task 6: Trình đọc
 
@@ -288,21 +290,21 @@ fun CoverListRow(
 )
 ```
 
-- [ ] **Step 1:** Tách ba effect trước, chạy thử, rồi mới tới thanh công cụ và hộp thoại.
-- [ ] **Step 2:** Nút trên thanh tiêu đề để từng màn hình tự truyền, vì `contentDescription` khác nhau.
-- [ ] **Step 3:** Ghi chú trong `PageActionsDialog` nhớ theo đúng truyện/chương và trang như hiện tại: bọc bằng `key(chapterId, pageIndex)` hoặc `key(galleryId, pageIndex)`.
-- [ ] **Step 4:** Lưu ảnh, chia sẻ, thông báo và dấu trang vẫn nằm ở từng màn hình. Bản riêng tư giữ thư mục `PrivateVault`, tiền tố `vault` và `suppressNextAutoLock()`.
+- [x] **Step 1:** Tách ba effect trước, chạy thử, rồi mới tới thanh công cụ và hộp thoại.
+- [x] **Step 2:** Nút trên thanh tiêu đề để từng màn hình tự truyền, vì `contentDescription` khác nhau.
+- [x] **Step 3:** Ghi chú trong `PageActionsDialog` nhớ theo đúng truyện/chương và trang như hiện tại: bọc bằng `key(chapterId, pageIndex)` hoặc `key(galleryId, pageIndex)`.
+- [x] **Step 4:** Lưu ảnh, chia sẻ, thông báo và dấu trang vẫn nằm ở từng màn hình. Bản riêng tư giữ thư mục `PrivateVault`, tiền tố `vault` và `suppressNextAutoLock()`.
 - [ ] **Step 5:** Trên hai máy ảo, cả hai trình đọc: phím âm lượng, ẩn/hiện thanh, thanh trượt, tự cuộn, trang đôi, xoay màn hình ở trang cuối, đánh dấu/sửa/bỏ dấu, lưu ảnh, chia sẻ rồi quay lại, chuyển chương trước/sau.
-- [ ] **Step 6:** Test, build, commit `refactor(reader): share overlays, effects and page actions`.
+- [x] **Step 6:** Test, build, commit `refactor(reader): share overlays, effects and page actions`.
 
 ### Task 7: Chia các file màn hình lớn
 
 Chỉ chuyển code sang file mới, không sửa nội dung. Mỗi màn hình một commit.
 
-- [ ] **Step 1:** `MangaDetailScreen.kt` (1661 dòng) sang `U/screens/detail/`: hộp thoại (chấm điểm, MDList, thư viện bìa), `ChapterItem`, `ContinueReadingCard`. `MangaDetailContent` dài khoảng 780 dòng: tách theo từng `item { }` trong danh sách, giữ nguyên thứ tự và `key`.
-- [ ] **Step 2:** `SecretCollectionsAndProfileTabs.kt` (1316 dòng): tách thành tab bộ sưu tập, tab hồ sơ và các hộp thoại tài khoản/sao lưu.
-- [ ] **Step 3:** `SettingsScreen.kt` (911 dòng) sang `U/screens/settings/`: mỗi `SettingsSectionCard` một composable. Trình chọn file, thư mục và quyền vẫn đăng ký ở `SettingsScreen`, truyền xuống bằng callback.
-- [ ] **Step 4:** `SecretDetailScreen.kt` (983 dòng): tách bốn hộp thoại/bảng ở cuối file. `HomeScreen.kt`: tách `FilterBottomSheet`.
+- [x] **Step 1:** `MangaDetailScreen.kt` (1661 dòng) sang `U/screens/detail/`: hộp thoại (chấm điểm, MDList, thư viện bìa), `ChapterItem`, `ContinueReadingCard`. `MangaDetailContent` dài khoảng 780 dòng: tách theo từng `item { }` trong danh sách, giữ nguyên thứ tự và `key`.
+- [x] **Step 2:** `SecretCollectionsAndProfileTabs.kt` (1316 dòng): tách thành tab bộ sưu tập, tab hồ sơ và các hộp thoại tài khoản/sao lưu.
+- [x] **Step 3:** `SettingsScreen.kt` (911 dòng) sang `U/screens/settings/`: mỗi `SettingsSectionCard` một composable. Trình chọn file, thư mục và quyền vẫn đăng ký ở `SettingsScreen`, truyền xuống bằng callback.
+- [x] **Step 4:** `SecretDetailScreen.kt` (983 dòng): tách bốn hộp thoại/bảng ở cuối file. `HomeScreen.kt`: tách `FilterBottomSheet`.
 - [ ] **Step 5:** Sau mỗi file: test, build, mở màn hình trên máy ảo. Commit `refactor(<màn hình>): split into smaller files`.
 
 ### Task 8: Kiểm tra cuối
